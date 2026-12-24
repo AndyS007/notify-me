@@ -7,7 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "notifyme",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "updates": {
       "url": "https://u.expo.dev/886e9ced-2880-4d61-9778-a9a23cb96b2a",
       "requestHeaders": {
@@ -31,7 +30,6 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.andys007.notifyme",
       "googleServicesFile": "./google-services.json"
@@ -43,6 +41,17 @@
     "plugins": [
       "expo-router",
       "@clerk/expo",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "extraPods": [
+              { "name": "GoogleSignIn", "version": "9.1.0" },
+              { "name": "AppCheckCore", "version": "11.2.0" }
+            ]
+          }
+        }
+      ],
       "expo-apple-authentication",
       [
         "expo-splash-screen",

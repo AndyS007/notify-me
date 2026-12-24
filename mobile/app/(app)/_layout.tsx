@@ -91,7 +91,13 @@ export default function HomeLayout() {
           drawerLabel: "Home",
           title: "Home",
           drawerIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <Ionicons
+              name="home-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
           swipeEnabled: false,
         }}
@@ -102,7 +108,13 @@ export default function HomeLayout() {
           drawerLabel: "Profile",
           title: "Profile",
           drawerIcon: ({ color, size }) => (
-            <Ionicons name="person-circle-outline" size={size} color={color} />
+            <Ionicons
+              name="person-circle-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
         }}
       />
@@ -112,7 +124,13 @@ export default function HomeLayout() {
           drawerLabel: "Dev",
           title: "Dev",
           drawerIcon: ({ color, size }) => (
-            <Ionicons name="construct-outline" size={size} color={color} />
+            <Ionicons
+              name="construct-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
         }}
       />

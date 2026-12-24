@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import * as Updates from "expo-updates";
@@ -137,10 +137,7 @@ export default function DevScreen() {
         </View>
 
         {Platform.OS === "android" && (
-          <Pressable
-            style={styles.navRow}
-            onPress={() => router.push("/logs")}
-          >
+          <Pressable style={styles.navRow} onPress={() => router.push("/logs")}>
             <View style={styles.navRowLeft}>
               <Ionicons
                 name="document-text-outline"

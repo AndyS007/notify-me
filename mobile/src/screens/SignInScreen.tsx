@@ -30,7 +30,7 @@ export default function SignInScreen() {
       }
       if (signIn.status === "complete") {
         await signIn.finalize();
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       reportError(err);
@@ -46,7 +46,7 @@ export default function SignInScreen() {
         await startAppleAuthenticationFlow();
       if (createdSessionId && activate) {
         await activate({ session: createdSessionId });
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       if (err.code === "ERR_REQUEST_CANCELED") return;
@@ -63,7 +63,7 @@ export default function SignInScreen() {
           : await startGoogleAuthenticationFlow();
       if (createdSessionId && activate) {
         await activate({ session: createdSessionId });
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       if (err.code === "ERR_REQUEST_CANCELED") return;

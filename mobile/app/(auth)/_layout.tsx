@@ -6,7 +6,7 @@ export default function AuthLayout() {
   const { isSignedIn } = useAuth();
 
   if (isSignedIn) {
-    return <Redirect href="/(app)" />;
+    return <Redirect href="/(app)/(home)/(tabs)" />;
   }
 
   return <Stack screenOptions={{ headerShown: false }} />;

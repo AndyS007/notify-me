@@ -1,5 +1,12 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { FlatList, Pressable, Switch, Text, TextInput, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "@components/Screen";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useAppList } from "@hooks/use-app-list";
@@ -129,7 +136,7 @@ export default function AppSettingsScreen() {
                 {search ? "No matching apps" : "No apps found"}
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListFooterComponent={<View style={styles.listFooter} />}
         contentContainerStyle={
