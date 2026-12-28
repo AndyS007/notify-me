@@ -1,0 +1,13 @@
+name: Submit iOS build 30 (PR 50)
+
+on:
+  push:
+    branches: ['dot/submit-ios-build-30']
+
+jobs:
+  submit_ios:
+    name: Upload existing iOS build 30 to App Store Connect
+    type: submit
+    params:
+      build_id: d277af2e-7362-4917-a7ee-d1a9aa97aff7
+      profile: production
