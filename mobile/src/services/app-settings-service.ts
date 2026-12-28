@@ -1,5 +1,6 @@
 import { db } from "@db";
 import {
+  hasCaptureOptInMigration,
   queryAppSettings,
   queryIsAppEnabled,
   writeAppEnabled,
@@ -9,8 +10,13 @@ export async function getAllAppSettings() {
   return queryAppSettings(db);
 }
 
-/** Unknown packages remain enabled until app discovery creates a setting. */
+let optInMigrationReady = false;
+
+/** Capture requires an explicit, saved opt-in for the package. */
 export async function isAppEnabled(packageName: string): Promise<boolean> {
+  if (!optInMigrationReady)
+    optInMigrationReady = await hasCaptureOptInMigration(db);
+  if (!optInMigrationReady) return false;
   return queryIsAppEnabled(db, packageName);
 }
 

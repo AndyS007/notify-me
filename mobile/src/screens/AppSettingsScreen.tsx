@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
-  FlatList,
+  SectionList,
   Pressable,
   Switch,
   Text,
@@ -16,6 +16,10 @@ import { ScreenHeader } from "@components/ScreenHeader";
 import type { AppSettingRow } from "@db/app-settings";
 import { Alert } from "@components/Alert";
 import { reportError } from "@utils/error-reporter";
+import {
+  buildAppSettingsSections,
+  type AppSettingsSection,
+} from "./app-settings-sections";
 
 function AppSettingsRow({
   item,
@@ -51,7 +55,9 @@ function AppSettingsRow({
           {item.appName}
         </Text>
         <Text style={styles.packageName} numberOfLines={1}>
-          {item.packageName}
+          {item.packageName === "sms"
+            ? "Incoming text messages"
+            : item.packageName}
         </Text>
       </View>
       <Switch
@@ -70,26 +76,23 @@ function AppSettingsRow({
 
 export default function AppSettingsScreen() {
   const [showSystem, setShowSystem] = useState(false);
-  const { settings, loading, loadError, refresh, toggle } = useAppSettings();
+  const { settings, installedPackages, loading, loadError, refresh, toggle } =
+    useAppSettings();
   const { theme } = useUnistyles();
   const [search, setSearch] = useState("");
 
-  const apps = useMemo(() => {
-    if (loading || loadError) return [];
-    return settings
-      .filter((row) => showSystem || !row.isSystemApp)
-      .sort((a, b) => a.appName.localeCompare(b.appName));
-  }, [settings, showSystem, loading, loadError]);
-
-  const filtered = useMemo(() => {
-    if (!search.trim()) return apps;
-    const q = search.toLowerCase();
-    return apps.filter(
-      (a) =>
-        a.appName.toLowerCase().includes(q) ||
-        a.packageName.toLowerCase().includes(q),
-    );
-  }, [apps, search]);
+  const sections = useMemo(
+    () =>
+      loading || loadError
+        ? []
+        : buildAppSettingsSections(
+            settings,
+            installedPackages,
+            showSystem,
+            search,
+          ),
+    [settings, installedPackages, showSystem, search, loading, loadError],
+  );
 
   const renderItem = useCallback(
     ({ item }: { item: AppSettingRow }) => (
@@ -101,6 +104,11 @@ export default function AppSettingsScreen() {
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
       <ScreenHeader title="App Settings" />
+
+      <Text style={styles.intro}>
+        New apps are off by default. Turn on only the apps whose notifications
+        you want to save.
+      </Text>
 
       <View style={styles.searchContainer}>
         <TextInput
@@ -123,8 +131,19 @@ export default function AppSettingsScreen() {
         </Text>
       </Pressable>
 
-      <FlatList
-        data={filtered}
+      <SectionList<AppSettingRow, AppSettingsSection>
+        sections={sections}
+        stickySectionHeadersEnabled={false}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            {section.title === "Recommended" && (
+              <Text style={styles.sectionSubtitle}>
+                Popular messaging apps on this device
+              </Text>
+            )}
+          </View>
+        )}
         keyExtractor={(item) => item.packageName}
         renderItem={renderItem}
         ListEmptyComponent={
@@ -144,7 +163,7 @@ export default function AppSettingsScreen() {
         onRefresh={refresh}
         ListFooterComponent={<View style={styles.listFooter} />}
         contentContainerStyle={
-          filtered.length === 0 ? styles.emptyContent : styles.listContent
+          sections.length === 0 ? styles.emptyContent : styles.listContent
         }
       />
     </SafeAreaView>
@@ -155,6 +174,29 @@ const styles = StyleSheet.create((theme) => ({
   root: {
     flex: 1,
     backgroundColor: theme.colors.background,
+  },
+  intro: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    color: theme.colors.textTertiary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  sectionHeader: {
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 8,
+  },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  sectionSubtitle: {
+    color: theme.colors.textTertiary,
+    fontSize: 12,
+    marginTop: 4,
   },
   searchContainer: {
     paddingHorizontal: 16,

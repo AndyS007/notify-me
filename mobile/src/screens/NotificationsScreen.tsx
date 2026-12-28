@@ -173,8 +173,8 @@ export default function NotificationsScreen() {
       {Platform.OS === "android" && hasSmsPermission === false && (
         <PermissionBanner
           onPress={handleRequestSms}
-          title="SMS access required"
-          subtitle="Grant READ_SMS and RECEIVE_SMS so incoming text messages are captured alongside notifications."
+          title="Enable SMS access"
+          subtitle="Grant SMS access and turn on SMS in App Settings to capture incoming text messages."
         />
       )}
 

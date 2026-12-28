@@ -8,6 +8,7 @@ import {
   setAppEnabled,
 } from "@services/app-settings-service";
 import {
+  getInstalledPackageNames,
   hasDeviceSyncedThisSession,
   syncAppsFromDevice,
 } from "@services/app-list-service";
@@ -15,6 +16,9 @@ import { debounce } from "@utils/debounce";
 import { reportError } from "@utils/error-reporter";
 
 export function useAppSettings() {
+  const [installedPackages, setInstalledPackages] = useState<
+    ReadonlySet<string>
+  >(new Set());
   const [settings, setSettings] = useState<AppSettingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -29,6 +33,7 @@ export function useAppSettings() {
       // An earlier async read must never revert a later database snapshot.
       if (id !== requestId.current) return;
       setSettings(rows);
+      setInstalledPackages(getInstalledPackageNames());
       setLoadError(false);
     } catch (err) {
       reportError(err);
@@ -79,5 +84,16 @@ export function useAppSettings() {
     [load],
   );
 
-  return { settings, loading, loadError, refresh: load, toggle };
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      await syncAppsFromDevice();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      await load();
+    }
+  }, [load]);
+
+  return { settings, installedPackages, loading, loadError, refresh, toggle };
 }

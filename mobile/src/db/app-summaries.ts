@@ -13,7 +13,8 @@ export type AppSummary = {
 };
 
 /**
- * Match the capture policy: a missing settings row is enabled by default.
+ * A missing settings row must not hide already-synced notifications.
+ * Local capture is opt-in independently of historical visibility.
  * Keep the enabled predicate in WHERE, so an explicitly disabled row cannot
  * be mistaken for a missing row by the LEFT JOIN.
  */

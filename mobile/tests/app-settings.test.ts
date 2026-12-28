@@ -11,6 +11,9 @@ import {
   queryAppSettings,
   queryIsAppEnabled,
   writeAppEnabled,
+  writeDiscoveredApps,
+  SMS_PACKAGE_NAME,
+  SMS_APP_NAME,
 } from "../src/db/app-settings";
 import type { Db } from "../src/db";
 
@@ -53,6 +56,8 @@ function setup(t: TestContext) {
     captures: (pkg: string) => queryIsAppEnabled(proxy, pkg),
     toggle: (pkg: string, name: string, enabled: boolean) =>
       writeAppEnabled(proxy, pkg, name, enabled),
+    discover: (apps: Parameters<typeof writeDiscoveredApps>[1]) =>
+      writeDiscoveredApps(proxy, apps),
   };
 }
 
@@ -82,7 +87,7 @@ test("switch state agrees with capture for saved choices and system apps", async
 test("reads newly discovered rows and changes from another screen", async (t) => {
   const { save, read, captures } = setup(t);
   assert.deepEqual(await read(), []);
-  assert.equal(await captures("com.new"), true);
+  assert.equal(await captures("com.new"), false);
 
   save("com.new", "New system app", 0, 1);
   assert.deepEqual(await read(), [
@@ -140,4 +145,34 @@ test("a saved toggle is reflected by both reads and preserves other values", asy
     (await read()).some((row) => row.packageName === OWN_PACKAGE_NAME),
     false,
   );
+});
+
+test("new packages and SMS are disabled until manually enabled; discovery never reverts a toggle", async (t) => {
+  const { read, captures, toggle, discover } = setup(t);
+  const apps = [
+    { packageName: "com.whatsapp", appName: "WhatsApp", isSystemApp: false },
+    { packageName: "com.system", appName: "System", isSystemApp: true },
+    {
+      packageName: SMS_PACKAGE_NAME,
+      appName: SMS_APP_NAME,
+      isSystemApp: false,
+    },
+  ];
+  await discover(apps);
+  assert.equal(
+    (await read()).every((row) => row.enabled === false),
+    true,
+  );
+  for (const app of apps) assert.equal(await captures(app.packageName), false);
+
+  await toggle("com.whatsapp", "WhatsApp", true);
+  await toggle(SMS_PACKAGE_NAME, SMS_APP_NAME, true);
+  await discover(apps);
+  assert.equal(await captures("com.whatsapp"), true);
+  assert.equal(await captures(SMS_PACKAGE_NAME), true);
+  assert.equal(await captures("com.system"), false);
+
+  await toggle("com.whatsapp", "WhatsApp", false);
+  await discover(apps);
+  assert.equal(await captures("com.whatsapp"), false);
 });
