@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { DrawerActions, useNavigation } from "@react-navigation/native";
+import { DrawerActions, useNavigation } from "expo-router/react-navigation";
 import React from "react";
 import { Pressable } from "react-native";
 import { useUnistyles } from "react-native-unistyles";

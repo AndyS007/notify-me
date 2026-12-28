@@ -8,7 +8,7 @@ import { useAppSettings } from "@hooks/use-app-settings";
 import { AppSummary, useAppSummaries } from "@hooks/use-app-summaries";
 import { usePermission } from "@hooks/use-permission";
 import { useSmsPermission } from "@hooks/use-sms-permission";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import { startSmsListener } from "@services/sms-listener";
 import { pullSync, pushSync } from "@services/sync-service";
 import { debounce } from "@utils/debounce";
@@ -171,7 +171,7 @@ export default function NotificationsScreen() {
           />
         )}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
-        ListEmptyComponent={!loading ? <EmptyState /> : null}
+        ListEmptyComponent={!loading ? <EmptyState /> : undefined}
         contentContainerStyle={
           visibleItems.length === 0 ? styles.emptyContent : undefined
         }

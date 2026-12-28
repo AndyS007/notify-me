@@ -3,12 +3,12 @@ import * as Crypto from "expo-crypto";
 import { reportError } from "@utils/error-reporter";
 // The library ships no TypeScript declarations; per project convention we do
 // not fabricate one — everything below is typed as `any`.
-// @ts-ignore — untyped third-party module
 import {
   checkIfHasSMSPermission,
   requestReadSMSPermission,
   startReadSMS,
   stopReadSMS,
+  // @ts-expect-error The SMS package has no declarations.
 } from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
 import { notifications } from "@db/schema";

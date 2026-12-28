@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as SQLite from "expo-sqlite";
 import React, {
@@ -201,7 +201,7 @@ export default function AppNotificationsScreen() {
                   style={styles.loadingMore}
                   color={theme.colors.accent}
                 />
-              ) : null
+              ) : undefined
             }
             onEndReached={onEndReached}
             onEndReachedThreshold={0.5}

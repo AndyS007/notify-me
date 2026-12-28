@@ -26,7 +26,13 @@ export default function TabsLayout() {
         options={{
           title: "Notifications",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="notifications-outline" size={size} color={color} />
+            <Ionicons
+              name="notifications-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
         }}
       />
@@ -35,7 +41,13 @@ export default function TabsLayout() {
         options={{
           title: "Devices",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="phone-portrait-outline" size={size} color={color} />
+            <Ionicons
+              name="phone-portrait-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
         }}
       />
@@ -45,7 +57,13 @@ export default function TabsLayout() {
           title: "App Settings",
           href: Platform.OS === "android" ? undefined : null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="settings-outline" size={size} color={color} />
+            <Ionicons
+              name="settings-outline"
+              size={size}
+              color={
+                typeof color === "number" ? undefined : (color ?? undefined)
+              }
+            />
           ),
         }}
       />

@@ -42,7 +42,7 @@ export default function SignUpScreen() {
         setPendingVerification(true);
       } else if (signUp.status === "complete") {
         await signUp.finalize();
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       reportError(err);
@@ -62,7 +62,7 @@ export default function SignUpScreen() {
       }
       if (signUp.status === "complete") {
         await signUp.finalize();
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       reportError(err);
@@ -78,7 +78,7 @@ export default function SignUpScreen() {
         await startAppleAuthenticationFlow();
       if (createdSessionId && activate) {
         await activate({ session: createdSessionId });
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       if (err.code === "ERR_REQUEST_CANCELED") return;
@@ -95,7 +95,7 @@ export default function SignUpScreen() {
           : await startGoogleAuthenticationFlow();
       if (createdSessionId && activate) {
         await activate({ session: createdSessionId });
-        router.replace("/(app)");
+        router.replace("/(app)/(home)/(tabs)");
       }
     } catch (err: any) {
       if (err.code === "ERR_REQUEST_CANCELED") return;
