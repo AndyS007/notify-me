@@ -11,8 +11,13 @@ import {
   queryAppSettings,
   queryIsAppEnabled,
   writeAppEnabled,
+  writeDiscoveredApps,
+  SMS_PACKAGE_NAME,
+  SMS_APP_NAME,
+  type AppSettingRow,
 } from "../src/db/app-settings";
 import type { Db } from "../src/db";
+import { buildAppSettingsSections } from "../src/screens/app-settings-sections";
 
 function setup(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
@@ -48,11 +53,14 @@ function setup(t: TestContext) {
       .run(packageName, appName, enabled, isSystemApp);
   };
   return {
+    sqlite,
     save,
     read: () => queryAppSettings(proxy),
     captures: (pkg: string) => queryIsAppEnabled(proxy, pkg),
     toggle: (pkg: string, name: string, enabled: boolean) =>
       writeAppEnabled(proxy, pkg, name, enabled),
+    discover: (apps: Parameters<typeof writeDiscoveredApps>[1]) =>
+      writeDiscoveredApps(proxy, apps),
   };
 }
 
@@ -82,7 +90,7 @@ test("switch state agrees with capture for saved choices and system apps", async
 test("reads newly discovered rows and changes from another screen", async (t) => {
   const { save, read, captures } = setup(t);
   assert.deepEqual(await read(), []);
-  assert.equal(await captures("com.new"), true);
+  assert.equal(await captures("com.new"), false);
 
   save("com.new", "New system app", 0, 1);
   assert.deepEqual(await read(), [
@@ -139,5 +147,100 @@ test("a saved toggle is reflected by both reads and preserves other values", asy
   assert.equal(
     (await read()).some((row) => row.packageName === OWN_PACKAGE_NAME),
     false,
+  );
+});
+
+test("new packages and SMS are disabled until manually enabled; discovery never reverts a toggle", async (t) => {
+  const { read, captures, toggle, discover } = setup(t);
+  const apps = [
+    { packageName: "com.whatsapp", appName: "WhatsApp", isSystemApp: false },
+    { packageName: "com.system", appName: "System", isSystemApp: true },
+    {
+      packageName: SMS_PACKAGE_NAME,
+      appName: SMS_APP_NAME,
+      isSystemApp: false,
+    },
+  ];
+  await discover(apps);
+  assert.equal(
+    (await read()).every((row) => row.enabled === false),
+    true,
+  );
+  for (const app of apps) assert.equal(await captures(app.packageName), false);
+
+  await toggle("com.whatsapp", "WhatsApp", true);
+  await toggle(SMS_PACKAGE_NAME, SMS_APP_NAME, true);
+  await discover(apps);
+  assert.equal(await captures("com.whatsapp"), true);
+  assert.equal(await captures(SMS_PACKAGE_NAME), true);
+  assert.equal(await captures("com.system"), false);
+
+  await toggle("com.whatsapp", "WhatsApp", false);
+  await discover(apps);
+  assert.equal(await captures("com.whatsapp"), false);
+});
+
+test("fresh SQLite app settings default to disabled", async (t) => {
+  const { sqlite, captures } = setup(t);
+  sqlite
+    .prepare("INSERT INTO app_settings (package_name) VALUES (?)")
+    .run("com.new");
+  assert.equal(await captures("com.new"), false);
+});
+
+test("recommendations match installed package IDs, retain toggles, and respect search and system visibility", () => {
+  const row = (
+    packageName: string,
+    appName: string,
+    enabled = false,
+    isSystemApp = false,
+  ): AppSettingRow => ({
+    packageName,
+    appName,
+    enabled,
+    isSystemApp,
+    canToggle: true,
+  });
+  const rows = [
+    row("com.whatsapp", "WhatsApp", true),
+    row("com.tencent.mm", "微信"),
+    row("org.telegram.messenger", "Telegram"),
+    row("com.fake", "WhatsApp impostor"),
+    row("org.thoughtcrime.securesms", "Signal (not installed)"),
+    row("com.google.android.apps.messaging", "Messages", false, true),
+    row(SMS_PACKAGE_NAME, "SMS"),
+  ];
+  const installed = new Set(
+    rows
+      .filter((r) => !r.appName.includes("not installed"))
+      .map((r) => r.packageName),
+  );
+  const sections = buildAppSettingsSections(rows, installed, false, "");
+  assert.deepEqual(
+    new Set(sections[0].data.map((r) => r.packageName)),
+    new Set([
+      "com.whatsapp",
+      "com.tencent.mm",
+      "org.telegram.messenger",
+      SMS_PACKAGE_NAME,
+    ]),
+  );
+  assert.equal(
+    sections[0].data.find((r) => r.packageName === "com.whatsapp")?.enabled,
+    true,
+  );
+  assert.deepEqual(
+    new Set(sections[1].data.map((r) => r.packageName)),
+    new Set(["com.fake", "org.thoughtcrime.securesms"]),
+  );
+  assert.equal(sections.flatMap((s) => s.data).length, 6);
+  assert.equal(
+    buildAppSettingsSections(rows, installed, false, " Messages ").length,
+    0,
+  );
+  assert.equal(
+    buildAppSettingsSections(rows, installed, true, " Messages ")[0].data[0]
+      .packageName,
+    "com.google.android.apps.messaging",
   );
 });

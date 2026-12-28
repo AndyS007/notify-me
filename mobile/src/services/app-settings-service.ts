@@ -9,7 +9,7 @@ export async function getAllAppSettings() {
   return queryAppSettings(db);
 }
 
-/** Unknown packages remain enabled until app discovery creates a setting. */
+/** Capture requires an explicit, saved opt-in for the package. */
 export async function isAppEnabled(packageName: string): Promise<boolean> {
   return queryIsAppEnabled(db, packageName);
 }

@@ -4,13 +4,17 @@ import { appSettings } from "./schema";
 
 export type AppSettingRecord = typeof appSettings.$inferSelect;
 export const OWN_PACKAGE_NAME = "com.andys007.notifyme";
+export const SMS_PACKAGE_NAME = "sms";
+export const SMS_APP_NAME = "SMS";
 
 /** Use the same policy for capture and for every settings switch. */
 export function resolveCaptureEnabled(
   packageName: string,
   setting?: Pick<AppSettingRecord, "enabled">,
 ): boolean {
-  return packageName !== OWN_PACKAGE_NAME && (setting?.enabled ?? 1) === 1;
+  return (
+    !!packageName && packageName !== OWN_PACKAGE_NAME && setting?.enabled === 1
+  );
 }
 
 export type AppSettingRow = {
@@ -31,7 +35,7 @@ export async function queryAppSettings(
     appName: row.appName,
     isSystemApp: row.isSystemApp === 1,
     enabled: resolveCaptureEnabled(row.packageName, row),
-    canToggle: row.packageName !== OWN_PACKAGE_NAME,
+    canToggle: !!row.packageName && row.packageName !== OWN_PACKAGE_NAME,
   }));
 }
 
@@ -39,7 +43,7 @@ export async function queryIsAppEnabled(
   database: Pick<Db, "select">,
   packageName: string,
 ): Promise<boolean> {
-  if (packageName === OWN_PACKAGE_NAME) return false;
+  if (!packageName || packageName === OWN_PACKAGE_NAME) return false;
   const rows = await database
     .select({ enabled: appSettings.enabled })
     .from(appSettings)
@@ -55,7 +59,7 @@ export async function writeAppEnabled(
   appName: string,
   enabled: boolean,
 ): Promise<void> {
-  if (packageName === OWN_PACKAGE_NAME && enabled) return;
+  if (!packageName || (packageName === OWN_PACKAGE_NAME && enabled)) return;
   const value = enabled ? 1 : 0;
   const now = Date.now();
   await database
@@ -65,4 +69,33 @@ export async function writeAppEnabled(
       target: appSettings.packageName,
       set: { enabled: value, appName, updatedAt: now },
     });
+}
+
+/** Discovery records metadata, never grants capture or changes a saved choice. */
+export async function writeDiscoveredApps(
+  database: Pick<Db, "insert">,
+  apps: ReadonlyArray<{
+    packageName: string;
+    appName: string;
+    isSystemApp: boolean;
+  }>,
+): Promise<void> {
+  for (const app of apps) {
+    if (!app.packageName) continue;
+    const isSystem = app.isSystemApp ? 1 : 0;
+    await database
+      .insert(appSettings)
+      .values({
+        packageName: app.packageName,
+        appName: app.appName,
+        enabled: 0,
+        isSystemApp: isSystem,
+        updatedAt: Date.now(),
+      })
+      .onConflictDoUpdate({
+        target: appSettings.packageName,
+        // Metadata refresh is not a new user preference.
+        set: { appName: app.appName, isSystemApp: isSystem },
+      });
+  }
 }

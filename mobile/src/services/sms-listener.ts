@@ -12,14 +12,9 @@ import {
 } from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
 import { notifications } from "@db/schema";
+import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
+import { isAppEnabled } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
-
-/**
- * Synthetic package identifier stored on every SMS row so that inbound SMS
- * naturally groups into a single "app" alongside real Android notifications.
- */
-export const SMS_PACKAGE_NAME = "sms";
-export const SMS_APP_NAME = "SMS";
 
 export type SmsPermissionStatus = {
   hasReceiveSmsPermission: boolean;
@@ -62,8 +57,9 @@ function parseNativeSmsPayload(raw: string): { address: string; body: string } {
   };
 }
 
-async function persistSms(address: string, body: string): Promise<void> {
-  if (!address && !body) return;
+async function persistSms(address: string, body: string): Promise<boolean> {
+  if (!address && !body) return false;
+  if (!(await isAppEnabled(SMS_PACKAGE_NAME))) return false;
   const deviceId = await getLocalDeviceId();
   const now = Date.now();
   await db.insert(notifications).values({
@@ -75,8 +71,8 @@ async function persistSms(address: string, body: string): Promise<void> {
     text: body,
     timestamp: now,
     updatedAt: now,
-    icon: null,
   });
+  return true;
 }
 
 let listening = false;
@@ -100,7 +96,9 @@ export async function startSmsListener(
     try {
       const { address, body } = parseNativeSmsPayload(sms);
       persistSms(address, body)
-        .then(() => onMessage?.())
+        .then((saved) => {
+          if (saved) onMessage?.();
+        })
         .catch((err) => reportError(err));
     } catch (err) {
       reportError(err);

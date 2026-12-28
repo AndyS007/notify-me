@@ -35,22 +35,19 @@ export function openPermissionSettings(): void {
 
 export async function saveNotification(
   payload: RawNotification,
-  appName = "",
-): Promise<void> {
-  const title = payload.title ?? "";
-  const text = payload.text || payload.bigText || "";
-
-  // Skip notifications with empty title and content
-  if (!title.trim() && !text.trim()) return;
-
-  // Skip notifications from disabled apps
-  const packageName = payload.app ?? "";
-  const enabled = await isAppEnabled(packageName);
-  if (!enabled) return;
+): Promise<boolean> {
+  const packageName = typeof payload?.app === "string" ? payload.app : "";
+  // Unknown / disabled packages must not be persisted or handled further.
+  if (!(await isAppEnabled(packageName))) return false;
+  const title = typeof payload.title === "string" ? payload.title : "";
+  const text =
+    (typeof payload.text === "string" && payload.text) ||
+    (typeof payload.bigText === "string" && payload.bigText) ||
+    "";
+  if (!title.trim() && !text.trim()) return false;
 
   const deviceId = await getLocalDeviceId();
   const appInfo = await getAppInfo(packageName);
-
   const now = Date.now();
   await db.insert(notifications).values({
     clientId: Crypto.randomUUID(),
@@ -61,6 +58,6 @@ export async function saveNotification(
     text,
     timestamp: now,
     updatedAt: now,
-    icon: null,
   });
+  return true;
 }

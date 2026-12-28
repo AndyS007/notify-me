@@ -8,7 +8,8 @@ export function EmptyState() {
       <Text style={styles.icon}>🔔</Text>
       <Text style={styles.title}>No notifications yet</Text>
       <Text style={styles.subtitle}>
-        Notifications will appear here once your device receives them.
+        Turn on the apps you want to capture in App Settings. New notifications
+        from those apps will appear here.
       </Text>
     </View>
   );
