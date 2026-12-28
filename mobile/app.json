@@ -44,6 +44,9 @@
       [
         "expo-build-properties",
         {
+          "android": {
+            "extraProguardRules": "-keep class com.lesimoes.androidnotificationlistener.RNNotification { *; }\n-keep class com.lesimoes.androidnotificationlistener.RNGroupedNotification { *; }"
+          },
           "ios": {
             "extraPods": [
               { "name": "GoogleSignIn", "version": "9.1.0" },
