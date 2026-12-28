@@ -8,6 +8,9 @@ import com.andyhuang.notifyme.repository.DeviceRepository
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -74,7 +77,7 @@ class DeviceController(
     @GetMapping
     fun listDevices(httpRequest: HttpServletRequest): ResponseEntity<List<DeviceResponse>> {
         val user = httpRequest.getAttribute(ClerkAuthFilter.USER_ATTRIBUTE) as User
-        val devices = deviceRepository.findByUser(user).map { it.toResponse() }
+        val devices = deviceRepository.findByUserAndDeletedAtIsNull(user).map { it.toResponse() }
         return ResponseEntity.ok(devices)
     }
 
@@ -87,6 +90,7 @@ class DeviceController(
 
         val device = deviceRepository.findByUserAndDeviceId(user, request.deviceId)
             ?.also {
+                it.deletedAt = null
                 it.expoPushToken = request.expoPushToken ?: it.expoPushToken
                 it.platform = request.platform ?: it.platform
                 it.updatedAt = Instant.now()
@@ -126,6 +130,25 @@ class DeviceController(
         )
     }
 
+    @DeleteMapping("/{id}")
+    @Transactional
+    fun deleteDevice(@PathVariable id: UUID, httpRequest: HttpServletRequest): ResponseEntity<Void> {
+        val user = httpRequest.getAttribute(ClerkAuthFilter.USER_ATTRIBUTE) as User
+        val device = deviceRepository.findByIdAndUserAndDeletedAtIsNull(id, user)
+            ?: return ResponseEntity.notFound().build()
+
+        val now = Instant.now()
+        device.deletedAt = now
+        device.updatedAt = now
+        device.expoPushToken = null
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCommit() {
+                deviceCache.invalidateForDevice(user.id, device.deviceId)
+            }
+        })
+        return ResponseEntity.noContent().build()
+    }
+
     @PatchMapping("/{id}")
     @Transactional
     fun updateDevice(
@@ -134,12 +157,8 @@ class DeviceController(
         httpRequest: HttpServletRequest,
     ): ResponseEntity<DeviceResponse> {
         val user = httpRequest.getAttribute(ClerkAuthFilter.USER_ATTRIBUTE) as User
-        val device = deviceRepository.findById(id).orElse(null)
+        val device = deviceRepository.findByIdAndUserAndDeletedAtIsNull(id, user)
             ?: return ResponseEntity.notFound().build()
-
-        if (device.user.id != user.id) {
-            return ResponseEntity.notFound().build()
-        }
 
         request.pushEnabled?.let { device.pushEnabled = it }
         device.updatedAt = Instant.now()

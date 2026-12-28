@@ -46,7 +46,7 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    delete?: never;
+    delete: operations["deleteDevice"];
     options?: never;
     head?: never;
     patch: operations["updateDevice"];
@@ -309,6 +309,25 @@ export interface operations {
         content: {
           "*/*": components["schemas"]["RegisterDeviceResponse"];
         };
+      };
+    };
+  };
+  deleteDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: { id: string };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: { [name: string]: unknown };
+        content?: never;
+      };
+      404: {
+        headers: { [name: string]: unknown };
+        content?: never;
       };
     };
   };

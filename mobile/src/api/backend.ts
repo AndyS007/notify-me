@@ -39,6 +39,10 @@ export const api = {
     return data ?? [];
   },
 
+  async deleteDevice(id: string): Promise<void> {
+    await client.DELETE("/devices/{id}", { params: { path: { id } } });
+  },
+
   async updateDevice(
     id: string,
     body: UpdateDeviceRequest,
