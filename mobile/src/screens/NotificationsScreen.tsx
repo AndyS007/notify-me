@@ -16,7 +16,14 @@ import { reportError } from "@utils/error-reporter";
 import { useRouter } from "expo-router";
 import * as SQLite from "expo-sqlite";
 import React, { useCallback, useEffect, useMemo } from "react";
-import { FlatList, Platform, RefreshControl, Text, View } from "react-native";
+import {
+  AppState,
+  FlatList,
+  Platform,
+  RefreshControl,
+  Text,
+  View,
+} from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 export default function NotificationsScreen() {
@@ -79,10 +86,15 @@ export default function NotificationsScreen() {
   // burst into a single trailing-edge call.
   useEffect(() => {
     const debouncedNotif = debounce(() => {
-      refresh();
+      refresh().catch(reportError);
       triggerPushSync();
     }, 150);
-    const debouncedSettings = debounce(refreshSettings, 150);
+    const debouncedSettings = debounce(() => {
+      refreshSettings().catch(reportError);
+      // The summary query also depends on app_settings (e.g. toggles and
+      // initial app discovery), even when no notification rows have changed.
+      refresh().catch(reportError);
+    }, 150);
     const sub = SQLite.addDatabaseChangeListener(({ tableName }) => {
       if (tableName === "notifications") debouncedNotif();
       else if (tableName === "app_settings") debouncedSettings();
@@ -96,9 +108,16 @@ export default function NotificationsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      refresh().catch(reportError);
       triggerPushSync();
       triggerPullSync();
+
+      // Headless/background writes may happen while this tab stays selected,
+      // without a navigation focus event when the app returns to foreground.
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") refresh().catch(reportError);
+      });
+      return () => sub.remove();
     }, [refresh, triggerPushSync, triggerPullSync]),
   );
 

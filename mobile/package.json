@@ -12,6 +12,7 @@
     "prebuild:clean": "expo prebuild --clean",
     "web": "expo start --web",
     "lint": "expo lint",
+    "test:notifications": "node --import tsx --test tests/app-summaries.test.ts",
     "db:generate": "drizzle-kit generate",
     "api:types": "openapi-typescript http://localhost:8080/v3/api-docs -o src/api/schema.d.ts",
     "prepare": "husky"
@@ -69,6 +70,7 @@
   },
   "devDependencies": {
     "@expo/fingerprint": "~0.22.0",
+    "@types/node": "25.5.0",
     "@types/react": "~19.3.0",
     "babel-plugin-inline-import": "^3.0.0",
     "drizzle-kit": "^0.31.10",
@@ -78,6 +80,7 @@
     "lint-staged": "^16.4.0",
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.8.3",
+    "tsx": "^4.21.0",
     "typescript": "~6.0.3"
   },
   "private": true,

@@ -1,17 +1,8 @@
 import { db } from "@db";
-import { appSettings, notifications } from "@db/schema";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { queryAppSummaries, type AppSummary } from "@db/app-summaries";
 import { useCallback, useEffect, useState } from "react";
 
-export type AppSummary = {
-  packageName: string;
-  appName: string;
-  icon: string | null;
-  totalCount: number;
-  latestTimestamp: number;
-  latestTitle: string;
-  latestText: string;
-};
+export type { AppSummary } from "@db/app-summaries";
 
 const DEFAULT_PAGE_SIZE = 30;
 
@@ -20,13 +11,11 @@ const DEFAULT_PAGE_SIZE = 30;
  * picking the row with the highest timestamp per `packageName`. Pagination is
  * by app count, sliced from the in-memory grouped list.
  *
- * The remote `pullAppSummaries()` is invoked separately by the screen and
+ * The remote `pullSync()` is invoked separately by the screen and
  * writes into the same `notifications` table, so the next refresh here picks
  * up the freshly-pulled rows automatically.
  *
- * The grouping is done in JS rather than SQL because SQLite/Drizzle don't have
- * a clean idiomatic window-function story across the supported runtimes — and
- * the row count on a phone is small enough that walking it is cheap.
+ * Grouping and settings filtering are handled by `queryAppSummaries`.
  */
 export function useAppSummaries(pageSize: number = DEFAULT_PAGE_SIZE) {
   const [allSummaries, setAllSummaries] = useState<AppSummary[]>([]);
@@ -35,52 +24,7 @@ export function useAppSummaries(pageSize: number = DEFAULT_PAGE_SIZE) {
   const [page, setPage] = useState(0);
 
   const load = useCallback(async () => {
-    const rows = await db
-      .select({
-        packageName: notifications.packageName,
-        appName: notifications.appName,
-        icon: notifications.icon,
-        timestamp: notifications.timestamp,
-        title: notifications.title,
-        text: notifications.text,
-      })
-      .from(notifications)
-      .innerJoin(
-        appSettings,
-        and(
-          eq(notifications.packageName, appSettings.packageName),
-          eq(appSettings.enabled, 1),
-        ),
-      )
-      .where(isNull(notifications.deletedAt))
-      .orderBy(desc(notifications.timestamp));
-
-    const byPkg = new Map<
-      string,
-      { latest: (typeof rows)[number]; count: number }
-    >();
-    for (const r of rows) {
-      const existing = byPkg.get(r.packageName);
-      if (!existing) {
-        byPkg.set(r.packageName, { latest: r, count: 1 });
-      } else {
-        existing.count++;
-        // rows are already sorted DESC, so the first hit is the latest
-      }
-    }
-
-    const summaries: AppSummary[] = Array.from(byPkg.values())
-      .map(({ latest, count }) => ({
-        packageName: latest.packageName,
-        appName: latest.appName || latest.packageName,
-        icon: latest.icon,
-        totalCount: count,
-        latestTimestamp: latest.timestamp,
-        latestTitle: latest.title,
-        latestText: latest.text,
-      }))
-      .sort((a, b) => b.latestTimestamp - a.latestTimestamp);
-
+    const summaries = await queryAppSummaries(db);
     setAllSummaries(summaries);
     setLoading(false);
   }, []);

@@ -1,0 +1,108 @@
+/// <reference types="node" />
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { drizzle } from "drizzle-orm/sqlite-proxy";
+import { queryAppSummaries } from "../src/db/app-summaries";
+import type { Db } from "../src/db";
+
+function setup(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const migrations = join(process.cwd(), "drizzle");
+  for (const file of readdirSync(migrations).sort()) {
+    if (file.endsWith(".sql")) {
+      sqlite.exec(readFileSync(join(migrations, file), "utf8"));
+    }
+  }
+
+  // Same SQLite-proxy row mapping as the web adapter. Execute the actual
+  // production Drizzle query against a database created by app migrations.
+  const proxy = drizzle(async (sql, params, method) => {
+    assert.equal(method, "all");
+    const rows = sqlite.prepare(sql).all(...(params as SQLInputValue[]));
+    return { rows: rows.map((row) => Object.values(row)) };
+  });
+  const read = () => queryAppSummaries(proxy as unknown as Pick<Db, "select">);
+  const insert = (
+    packageName: string,
+    timestamp: number,
+    title: string,
+    deletedAt: number | null = null,
+  ) => {
+    sqlite
+      .prepare(
+        `INSERT INTO notifications
+          (client_id, package_name, timestamp, title, deleted_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        `${packageName}-${timestamp}`,
+        packageName,
+        timestamp,
+        title,
+        deletedAt,
+      );
+  };
+  const setting = (packageName: string, enabled: number) => {
+    sqlite
+      .prepare(
+        `INSERT INTO app_settings (package_name, enabled) VALUES (?, ?)
+         ON CONFLICT(package_name) DO UPDATE SET enabled = excluded.enabled`,
+      )
+      .run(packageName, enabled);
+  };
+  return { read, insert, setting };
+}
+
+test("shows captured and synced notifications before app settings exist", async (t) => {
+  const { read, insert } = setup(t);
+  insert("com.remote.app", 100, "remote");
+  insert("sms", 200, "SMS");
+  insert("com.remote.app", 300, "latest");
+
+  const items = await read();
+  assert.deepEqual(
+    items.map(({ packageName, totalCount, latestTitle }) => ({
+      packageName,
+      totalCount,
+      latestTitle,
+    })),
+    [
+      { packageName: "com.remote.app", totalCount: 2, latestTitle: "latest" },
+      { packageName: "sms", totalCount: 1, latestTitle: "SMS" },
+    ],
+  );
+  assert.equal(items[0].appName, "com.remote.app");
+});
+
+test("still excludes explicitly disabled apps and soft-deleted notifications", async (t) => {
+  const { read, insert, setting } = setup(t);
+  setting("com.enabled", 1);
+  setting("com.disabled", 0);
+  insert("com.enabled", 100, "visible");
+  insert("com.enabled", 500, "deleted", 600);
+  insert("com.disabled", 400, "disabled");
+  insert("com.deleted", 300, "deleted", 600);
+
+  const items = await read();
+  assert.deepEqual(
+    items.map((item) => item.packageName),
+    ["com.enabled"],
+  );
+  assert.equal(items[0].totalCount, 1);
+  assert.equal(items[0].latestTitle, "visible");
+});
+
+test("reads updated app settings without changing existing notification rows", async (t) => {
+  const { read, insert, setting } = setup(t);
+  insert("com.toggle", 100, "visible");
+  assert.equal((await read()).length, 1);
+  setting("com.toggle", 0);
+  assert.equal((await read()).length, 0);
+  setting("com.toggle", 1);
+  assert.equal((await read()).length, 1);
+});
