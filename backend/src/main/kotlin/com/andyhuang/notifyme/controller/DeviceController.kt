@@ -1,5 +1,6 @@
 package com.andyhuang.notifyme.controller
 
+import com.andyhuang.notifyme.cache.DeviceCache
 import com.andyhuang.notifyme.entity.Device
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
@@ -66,7 +67,8 @@ data class UpdateDeviceRequest(
 @RestController
 @RequestMapping("/devices")
 class DeviceController(
-    private val deviceRepository: DeviceRepository
+    private val deviceRepository: DeviceRepository,
+    private val deviceCache: DeviceCache,
 ) {
 
     @GetMapping
@@ -105,6 +107,8 @@ class DeviceController(
                 )
             )
 
+        deviceCache.invalidateForDevice(user.id, device.deviceId)
+
         return ResponseEntity.ok(
             RegisterDeviceResponse(
                 id = device.id.toString(),
@@ -140,6 +144,8 @@ class DeviceController(
         request.pushEnabled?.let { device.pushEnabled = it }
         device.updatedAt = Instant.now()
         deviceRepository.save(device)
+
+        deviceCache.invalidateForDevice(user.id, device.deviceId)
 
         return ResponseEntity.ok(device.toResponse())
     }

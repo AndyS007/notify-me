@@ -1,7 +1,6 @@
 package com.andyhuang.notifyme.filter
 
-import com.andyhuang.notifyme.entity.User
-import com.andyhuang.notifyme.repository.UserRepository
+import com.andyhuang.notifyme.cache.UserCache
 import com.clerk.backend_api.helpers.security.AuthenticateRequest
 import com.clerk.backend_api.helpers.security.models.AuthenticateRequestOptions
 import jakarta.servlet.FilterChain
@@ -15,7 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 
 @Component
 class ClerkAuthFilter(
-    private val userRepository: UserRepository,
+    private val userCache: UserCache,
     @Value("\${clerk.secret-key}") private val clerkSecretKey: String
 ) : OncePerRequestFilter() {
 
@@ -38,9 +37,7 @@ class ClerkAuthFilter(
 
         if (requestState.isSignedIn) {
             val clerkUserId = requestState.claims().get().subject
-
-            val user = userRepository.findByClerkUserId(clerkUserId)
-                ?: userRepository.save(User(clerkUserId = clerkUserId))
+            val user = userCache.getOrLoad(clerkUserId)
 
             request.setAttribute(USER_ATTRIBUTE, user)
 

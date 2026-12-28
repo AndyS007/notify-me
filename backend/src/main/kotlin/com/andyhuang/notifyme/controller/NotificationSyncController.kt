@@ -1,5 +1,7 @@
 package com.andyhuang.notifyme.controller
 
+import com.andyhuang.notifyme.cache.DeviceCache
+import com.andyhuang.notifyme.cache.DeviceCacheEntry
 import com.andyhuang.notifyme.entity.Notification
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
@@ -107,6 +109,7 @@ data class SyncPullResponse(
 class NotificationSyncController(
     private val notificationRepository: NotificationRepository,
     private val deviceRepository: DeviceRepository,
+    private val deviceCache: DeviceCache,
     private val revisionService: NotificationRevisionService,
     private val expoPushService: ExpoPushService,
 ) {
@@ -165,12 +168,19 @@ class NotificationSyncController(
         }
 
         // Fail fast if any referenced device isn't registered to this user —
-        // we don't want partial saves.
+        // we don't want partial saves. The cache only stores the device's
+        // UUID + push fields; we hydrate a JPA reference via
+        // `getReferenceById` so Hibernate sees a proxy when wiring the FK
+        // without an extra round-trip.
         val deviceIds = request.items.map { it.deviceId }.toSet()
-        val devicesByDeviceId = deviceIds
-            .mapNotNull { id -> deviceRepository.findByUserAndDeviceId(user, id)?.let { id to it } }
+        val deviceRefsByDeviceId = deviceIds
+            .mapNotNull { id ->
+                deviceCache.findByUserAndDeviceId(user, id)?.let { entry ->
+                    id to deviceRepository.getReferenceById(UUID.fromString(entry.id))
+                }
+            }
             .toMap()
-        if (devicesByDeviceId.size != deviceIds.size) {
+        if (deviceRefsByDeviceId.size != deviceIds.size) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY).build()
         }
 
@@ -182,7 +192,7 @@ class NotificationSyncController(
             val itemId = runCatching { UUID.fromString(item.id) }.getOrNull()
                 ?: return ResponseEntity.badRequest().build()
 
-            val device = devicesByDeviceId.getValue(item.deviceId)
+            val device = deviceRefsByDeviceId.getValue(item.deviceId)
             val incomingUpdatedAt = Instant.ofEpochMilli(item.updatedAt)
             val existing = notificationRepository.findByIdAndUser(itemId, user)
 
@@ -257,8 +267,7 @@ class NotificationSyncController(
         originDeviceId: String?,
     ) {
         if (notifications.isEmpty()) return
-        val targets = deviceRepository
-            .findByUserAndExpoPushTokenIsNotNullAndPushEnabledTrue(user)
+        val targets: List<DeviceCacheEntry> = deviceCache.findPushTargets(user)
             .filter { it.deviceId != originDeviceId }
         if (targets.isEmpty()) return
 
