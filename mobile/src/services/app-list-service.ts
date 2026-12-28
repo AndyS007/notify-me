@@ -18,44 +18,24 @@ export type AppInfo = {
 
 let deviceSyncedThisSession = false;
 let installedPackageNames: ReadonlySet<string> = new Set<string>();
-let syncInFlight: Promise<AppInfo[]> | null = null;
 
 /**
  * All discovered packages default off. Metadata updates preserve existing
  * explicit choices. SMS is a virtual source so it has its own manual switch.
  */
-export function syncAppsFromDevice(): Promise<AppInfo[]> {
-  if (Platform.OS !== "android") return Promise.resolve([]);
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = (async () => {
-    const sms: AppInfo = {
-      packageName: SMS_PACKAGE_NAME,
-      appName: SMS_APP_NAME,
-      isSystemApp: false,
-    };
-    // Expose the independent SMS receiver even if Android app enumeration fails.
-    await writeDiscoveredApps(db, [sms]);
-    installedPackageNames = new Set([
-      ...installedPackageNames,
-      SMS_PACKAGE_NAME,
-    ]);
-    const devices = await ExpoAndroidAppList.getAll();
-    const apps: AppInfo[] = devices.map((a) => ({
-      packageName: a.packageName,
-      appName: a.appName,
-      isSystemApp: a.isSystemApp,
-    }));
-    await writeDiscoveredApps(db, apps);
-    installedPackageNames = new Set([
-      SMS_PACKAGE_NAME,
-      ...apps.map((a) => a.packageName),
-    ]);
-    deviceSyncedThisSession = true;
-    return [sms, ...apps];
-  })().finally(() => {
-    syncInFlight = null;
-  });
-  return syncInFlight;
+export async function syncAppsFromDevice(): Promise<AppInfo[]> {
+  if (Platform.OS !== "android") return [];
+  const sms: AppInfo = {
+    packageName: SMS_PACKAGE_NAME,
+    appName: SMS_APP_NAME,
+    isSystemApp: false,
+  };
+  const devices = await ExpoAndroidAppList.getAll();
+  const apps: AppInfo[] = [sms, ...devices];
+  await writeDiscoveredApps(db, apps);
+  installedPackageNames = new Set(apps.map((app) => app.packageName));
+  deviceSyncedThisSession = true;
+  return apps;
 }
 
 export function getInstalledPackageNames(): ReadonlySet<string> {

@@ -37,11 +37,10 @@ export function buildAppSettingsSections(
   const query = search.trim().toLowerCase();
   const recommended: AppSettingRow[] = [];
   const others: AppSettingRow[] = [];
-  const seen = new Set<string>();
   for (const row of [...settings].sort((a, b) =>
     a.appName.localeCompare(b.appName),
   )) {
-    if (seen.has(row.packageName) || (!showSystem && row.isSystemApp)) continue;
+    if (!showSystem && row.isSystemApp) continue;
     const packageName = row.packageName.toLowerCase();
     if (
       query &&
@@ -49,7 +48,6 @@ export function buildAppSettingsSections(
       !packageName.includes(query)
     )
       continue;
-    seen.add(row.packageName);
     if (
       installed.has(row.packageName) &&
       row.canToggle &&

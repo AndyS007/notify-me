@@ -11,7 +11,7 @@ import {
   // @ts-expect-error The SMS package has no declarations.
 } from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
-import { insertCapturedNotification } from "@db/captured-notifications";
+import { notifications } from "@db/schema";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
 import { isAppEnabled } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
@@ -62,7 +62,7 @@ async function persistSms(address: string, body: string): Promise<boolean> {
   if (!(await isAppEnabled(SMS_PACKAGE_NAME))) return false;
   const deviceId = await getLocalDeviceId();
   const now = Date.now();
-  return insertCapturedNotification(db, {
+  await db.insert(notifications).values({
     clientId: Crypto.randomUUID(),
     deviceId,
     packageName: SMS_PACKAGE_NAME,
@@ -72,6 +72,7 @@ async function persistSms(address: string, body: string): Promise<boolean> {
     timestamp: now,
     updatedAt: now,
   });
+  return true;
 }
 
 let listening = false;

@@ -1,5 +1,4 @@
-import { eq, sql } from "drizzle-orm";
-import journal from "../../drizzle/meta/_journal.json";
+import { eq } from "drizzle-orm";
 import type { Db } from "./index";
 import { appSettings } from "./schema";
 
@@ -98,26 +97,5 @@ export async function writeDiscoveredApps(
         // Metadata refresh is not a new user preference.
         set: { appName: app.appName, isSystemApp: isSystem },
       });
-  }
-}
-
-/** Background notification tasks can start before the UI applies migrations.
- * Fail closed until the one-time reset has actually committed. */
-export async function hasCaptureOptInMigration(
-  database: Pick<Db, "all">,
-): Promise<boolean> {
-  const migration = journal.entries.find(
-    (entry) => entry.tag === "0008_strict_app_opt_in",
-  );
-  if (!migration) return false;
-  try {
-    const rows = await database.all(sql`
-      SELECT 1 FROM __drizzle_migrations
-      WHERE created_at >= ${migration.when} LIMIT 1
-    `);
-    return rows.length > 0;
-  } catch {
-    // The initial launch may not have created the migration history yet.
-    return false;
   }
 }
