@@ -70,6 +70,7 @@
   },
   "devDependencies": {
     "@expo/fingerprint": "~0.22.0",
+    "@types/node": "25.5.0",
     "@types/react": "~19.3.0",
     "babel-plugin-inline-import": "^3.0.0",
     "drizzle-kit": "^0.31.10",
