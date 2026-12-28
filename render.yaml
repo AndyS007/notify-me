@@ -15,4 +15,7 @@ services:
       - key: DB_PASSWORD
         sync: false
       - key: REDIS_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: notify-me-redis
+          property: connectionString
