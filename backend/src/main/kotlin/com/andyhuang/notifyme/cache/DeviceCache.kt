@@ -32,12 +32,11 @@ data class DeviceCacheEntry(
  *
  *  - `findByUserAndDeviceId` — one lookup per unique device referenced in
  *    a batch, used to set the Notification's FK.
- *  - `findByUserAndExpoPushTokenIsNotNullAndPushEnabledTrue` — the fan-out
+ *  - `findByUserAndDeletedAtIsNullAndExpoPushTokenIsNotNullAndPushEnabledTrue` — the fan-out
  *    target list, rebuilt for every push even though device rows almost
  *    never change.
  *
- * Both [DeviceController.registerDevice] and [DeviceController.updateDevice]
- * are responsible for evicting on write.
+ * DeviceController evicts both entries on registration, update and deletion.
  */
 @Service
 class DeviceCache(
@@ -56,7 +55,7 @@ class DeviceCache(
                 .getOrNull()
                 ?.let { return it }
         }
-        val device = deviceRepository.findByUserAndDeviceId(user, deviceId) ?: return null
+        val device = deviceRepository.findByUserAndDeviceIdAndDeletedAtIsNull(user, deviceId) ?: return null
         val entry = device.toCacheEntry()
         safeSet(key, entry)
         return entry
@@ -70,7 +69,7 @@ class DeviceCache(
                 ?.let { return it }
         }
         val devices = deviceRepository
-            .findByUserAndExpoPushTokenIsNotNullAndPushEnabledTrue(user)
+            .findByUserAndDeletedAtIsNullAndExpoPushTokenIsNotNullAndPushEnabledTrue(user)
         val entries = devices.map { it.toCacheEntry() }
         safeSetList(key, entries)
         return entries

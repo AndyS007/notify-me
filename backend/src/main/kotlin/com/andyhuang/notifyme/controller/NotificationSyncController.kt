@@ -167,8 +167,7 @@ class NotificationSyncController(
             return ResponseEntity.badRequest().build()
         }
 
-        // Fail fast if any referenced device isn't registered to this user —
-        // we don't want partial saves. The cache only stores the device's
+        // The cache only stores the active device's
         // UUID + push fields; we hydrate a JPA reference via
         // `getReferenceById` so Hibernate sees a proxy when wiring the FK
         // without an extra round-trip.
@@ -180,19 +179,23 @@ class NotificationSyncController(
                 }
             }
             .toMap()
-        if (deviceRefsByDeviceId.size != deviceIds.size) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY).build()
+        // A removed device can still be the source of historical edits on
+        // another device. Reject new records from it before writing any rows.
+        val items = request.items.map { item ->
+            val id = runCatching { UUID.fromString(item.id) }.getOrNull()
+                ?: return ResponseEntity.badRequest().build()
+            val device = deviceRefsByDeviceId[item.deviceId]
+                ?: notificationRepository.findByIdAndUser(id, user)?.device
+                    ?.takeIf { it.deletedAt != null && it.deviceId == item.deviceId }
+                ?: return ResponseEntity.unprocessableContent().build()
+            Triple(item, id, device)
         }
 
         val results = mutableListOf<SyncPushResultItem>()
         val freshlyCreated = mutableListOf<Notification>()
         val originDeviceIds = mutableSetOf<String>()
 
-        for (item in request.items) {
-            val itemId = runCatching { UUID.fromString(item.id) }.getOrNull()
-                ?: return ResponseEntity.badRequest().build()
-
-            val device = deviceRefsByDeviceId.getValue(item.deviceId)
+        for ((item, itemId, device) in items) {
             val incomingUpdatedAt = Instant.ofEpochMilli(item.updatedAt)
             val existing = notificationRepository.findByIdAndUser(itemId, user)
 

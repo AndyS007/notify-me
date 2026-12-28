@@ -1,8 +1,17 @@
 import React from "react";
-import { ActivityIndicator, FlatList, Switch, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  Switch,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "@components/Screen";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import {
+  useDeleteDevice,
   useDevices,
   useUpdateDevicePushEnabled,
   type DeviceResponse,
@@ -12,6 +21,31 @@ import { ScreenHeader } from "@components/ScreenHeader";
 function DeviceCard({ device }: { device: DeviceResponse }) {
   const { theme } = useUnistyles();
   const { mutate: updatePushEnabled, isPending } = useUpdateDevicePushEnabled();
+
+  const { mutate: deleteDevice, isPending: isDeleting } = useDeleteDevice();
+  const name = device.deviceName ?? device.model ?? "Unknown Device";
+  const busy = isPending || isDeleting || !device.id;
+
+  const confirmDelete = () => {
+    const { id } = device;
+    if (!id || busy) return;
+    Alert.alert(
+      "Delete device?",
+      `Remove “${name}” from your devices and stop push notifications to it? Past notifications will be kept. Opening the app on that device may restore it.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () =>
+            deleteDevice(id, {
+              onError: () =>
+                Alert.alert("Couldn’t delete device", "Please try again."),
+            }),
+        },
+      ],
+    );
+  };
 
   const updatedAt = device.updatedAt ? new Date(device.updatedAt) : null;
   const lastSeen = updatedAt
@@ -34,7 +68,7 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <Text style={styles.deviceName} numberOfLines={1}>
-          {device.deviceName ?? device.model ?? "Unknown Device"}
+          {name}
         </Text>
         {lastSeen && <Text style={styles.lastSeen}>Last seen {lastSeen}</Text>}
       </View>
@@ -51,7 +85,7 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
         <Switch
           value={pushEnabled}
           onValueChange={onTogglePush}
-          disabled={!hasToken || isPending || !device.id}
+          disabled={!hasToken || busy}
           trackColor={{ false: theme.colors.border, true: theme.colors.accent }}
         />
       </View>
@@ -76,6 +110,17 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
         <Text style={styles.metaLabel}>App version</Text>
         <Text style={styles.metaValue}>{device.appVersion ?? "—"}</Text>
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Delete ${name}`}
+        disabled={busy}
+        onPress={confirmDelete}
+        style={styles.deleteButton}
+      >
+        <Text style={[styles.deleteText, busy && styles.disabled]}>
+          {isDeleting ? "Deleting…" : "Delete device"}
+        </Text>
+      </Pressable>
     </View>
   );
 }
@@ -197,6 +242,22 @@ const styles = StyleSheet.create((theme) => ({
   pushHint: {
     color: theme.colors.textTertiary,
     fontSize: 12,
+  },
+  deleteButton: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    marginTop: 4,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteText: {
+    color: theme.colors.badge,
+    fontSize: 15,
+    fontWeight: "600",
+  },
+  disabled: {
+    opacity: 0.5,
   },
   metaRow: {
     flexDirection: "row",

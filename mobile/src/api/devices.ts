@@ -30,10 +30,10 @@ export async function getLocalDeviceId(): Promise<string> {
 }
 
 let registrationPromise: Promise<RegisterDeviceResponse> | null = null;
-let deviceRegistered = false;
+let registeredId: string | null = null;
 
 export function isDeviceRegistered(): boolean {
-  return deviceRegistered;
+  return registeredId !== null;
 }
 
 export function waitForDeviceRegistration(): Promise<RegisterDeviceResponse> | null {
@@ -63,7 +63,7 @@ export async function registerDeviceApi(): Promise<RegisterDeviceResponse> {
     try {
       const body = await collectDeviceInfo();
       const result = await api.registerDevice(body);
-      deviceRegistered = true;
+      registeredId = result.id ?? null;
       return result;
     } catch (err) {
       registrationPromise = null;
@@ -76,12 +76,12 @@ export async function registerDeviceApi(): Promise<RegisterDeviceResponse> {
 export async function syncPushTokenAsync(): Promise<void> {
   if (registrationPromise) {
     await registrationPromise;
-  } else if (!deviceRegistered) {
+  } else if (!isDeviceRegistered()) {
     return;
   }
 
   const expoPushToken = await registerForPushTokenAsync();
-  if (!expoPushToken) return;
+  if (!expoPushToken || !isDeviceRegistered()) return;
 
   const deviceId = await getLocalDeviceId();
   await api.registerDevice({
@@ -114,6 +114,26 @@ export function useDevices() {
   return useQuery({
     queryKey: DEVICES_QUERY_KEY,
     queryFn: () => fetchDevices(),
+  });
+}
+
+export function useDeleteDevice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteDevice(id),
+    onSuccess: async (_, id) => {
+      if (registeredId === id) {
+        registrationPromise = null;
+        registeredId = null;
+      }
+      await queryClient.cancelQueries({ queryKey: DEVICES_QUERY_KEY });
+      queryClient.setQueryData<DeviceResponse[]>(DEVICES_QUERY_KEY, (old) =>
+        old?.filter((device) => device.id !== id),
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: DEVICES_QUERY_KEY });
+    },
   });
 }
 

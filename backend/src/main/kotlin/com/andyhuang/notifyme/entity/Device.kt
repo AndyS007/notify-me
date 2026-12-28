@@ -48,6 +48,9 @@ class Device(
     )
     var pushEnabled: Boolean = true,
 
+    @Column(name = "deleted_at")
+    var deletedAt: Instant? = null,
+
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant = Instant.now(),
 

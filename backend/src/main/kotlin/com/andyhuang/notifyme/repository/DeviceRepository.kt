@@ -6,7 +6,10 @@ import org.springframework.data.jpa.repository.JpaRepository
 import java.util.UUID
 
 interface DeviceRepository : JpaRepository<Device, UUID> {
+    fun findByIdAndUserAndDeletedAtIsNull(id: UUID, user: User): Device?
+    // Registration also finds deleted rows so it can restore the original identity.
     fun findByUserAndDeviceId(user: User, deviceId: String): Device?
-    fun findByUser(user: User): List<Device>
-    fun findByUserAndExpoPushTokenIsNotNullAndPushEnabledTrue(user: User): List<Device>
+    fun findByUserAndDeviceIdAndDeletedAtIsNull(user: User, deviceId: String): Device?
+    fun findByUserAndDeletedAtIsNull(user: User): List<Device>
+    fun findByUserAndDeletedAtIsNullAndExpoPushTokenIsNotNullAndPushEnabledTrue(user: User): List<Device>
 }
