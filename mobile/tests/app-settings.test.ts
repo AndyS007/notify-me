@@ -1,0 +1,143 @@
+/// <reference types="node" />
+
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { drizzle } from "drizzle-orm/sqlite-proxy";
+import {
+  OWN_PACKAGE_NAME,
+  queryAppSettings,
+  queryIsAppEnabled,
+  writeAppEnabled,
+} from "../src/db/app-settings";
+import type { Db } from "../src/db";
+
+function setup(t: TestContext) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  const migrations = join(process.cwd(), "drizzle");
+  for (const file of readdirSync(migrations).sort()) {
+    if (file.endsWith(".sql")) {
+      sqlite.exec(readFileSync(join(migrations, file), "utf8"));
+    }
+  }
+  const proxy = drizzle(async (sql, params, method) => {
+    if (method === "run") {
+      sqlite.prepare(sql).run(...(params as SQLInputValue[]));
+      return { rows: [] };
+    }
+    assert.equal(method, "all");
+    const rows = sqlite.prepare(sql).all(...(params as SQLInputValue[]));
+    return { rows: rows.map((row) => Object.values(row)) };
+  }) as unknown as Pick<Db, "select" | "insert">;
+  const save = (
+    packageName: string,
+    appName: string,
+    enabled: number,
+    isSystemApp: number,
+  ) => {
+    sqlite
+      .prepare(
+        `INSERT INTO app_settings (package_name, app_name, enabled, is_system_app)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(package_name) DO UPDATE SET app_name = excluded.app_name,
+           enabled = excluded.enabled, is_system_app = excluded.is_system_app`,
+      )
+      .run(packageName, appName, enabled, isSystemApp);
+  };
+  return {
+    save,
+    read: () => queryAppSettings(proxy),
+    captures: (pkg: string) => queryIsAppEnabled(proxy, pkg),
+    toggle: (pkg: string, name: string, enabled: boolean) =>
+      writeAppEnabled(proxy, pkg, name, enabled),
+  };
+}
+
+test("switch state agrees with capture for saved choices and system apps", async (t) => {
+  const { save, read, captures } = setup(t);
+  save("com.user.off", "Disabled user app", 0, 0);
+  save("com.user.on", "Enabled user app", 1, 0);
+  save("com.system.on", "Enabled system app", 1, 1);
+  save("com.system.off", "Disabled system app", 0, 1);
+  for (const row of await read()) {
+    assert.equal(row.enabled, await captures(row.packageName));
+    assert.equal(row.canToggle, true);
+  }
+  assert.deepEqual(
+    Object.fromEntries(
+      (await read()).map(({ packageName, enabled }) => [packageName, enabled]),
+    ),
+    {
+      "com.user.off": false,
+      "com.user.on": true,
+      "com.system.on": true,
+      "com.system.off": false,
+    },
+  );
+});
+
+test("reads newly discovered rows and changes from another screen", async (t) => {
+  const { save, read, captures } = setup(t);
+  assert.deepEqual(await read(), []);
+  assert.equal(await captures("com.new"), true);
+
+  save("com.new", "New system app", 0, 1);
+  assert.deepEqual(await read(), [
+    {
+      packageName: "com.new",
+      appName: "New system app",
+      enabled: false,
+      isSystemApp: true,
+      canToggle: true,
+    },
+  ]);
+  assert.equal(await captures("com.new"), false);
+
+  save("com.new", "Renamed app", 1, 1);
+  assert.equal((await read())[0].enabled, true);
+  assert.equal((await read())[0].appName, "Renamed app");
+  assert.equal(await captures("com.new"), true);
+
+  save("com.new", "Renamed app", 0, 1);
+  assert.equal((await read())[0].enabled, false);
+  assert.equal(await captures("com.new"), false);
+});
+
+test("Notify Me cannot show an enabled switch when capture always excludes itself", async (t) => {
+  const { save, read, captures } = setup(t);
+  save(OWN_PACKAGE_NAME, "Notify Me", 1, 0);
+  assert.equal(await captures(OWN_PACKAGE_NAME), false);
+  assert.equal((await read())[0].enabled, false);
+  assert.equal((await read())[0].canToggle, false);
+});
+
+test("a saved toggle is reflected by both reads and preserves other values", async (t) => {
+  const { save, read, captures, toggle } = setup(t);
+  save("com.system", "System", 0, 1);
+  save("com.other", "Other", 0, 0);
+
+  await toggle("com.system", "System", true);
+  const enabled = (await read()).find(
+    (row) => row.packageName === "com.system",
+  );
+  assert.equal(enabled?.enabled, true);
+  assert.equal(enabled?.isSystemApp, true);
+  assert.equal(await captures("com.system"), true);
+  assert.equal(await captures("com.other"), false);
+
+  await toggle("com.system", "System", false);
+  assert.equal(await captures("com.system"), false);
+  assert.equal(
+    (await read()).find((row) => row.packageName === "com.system")?.enabled,
+    false,
+  );
+  await toggle(OWN_PACKAGE_NAME, "Notify Me", true);
+  assert.equal(await captures(OWN_PACKAGE_NAME), false);
+  assert.equal(
+    (await read()).some((row) => row.packageName === OWN_PACKAGE_NAME),
+    false,
+  );
+});

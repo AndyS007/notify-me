@@ -4,7 +4,7 @@ import { PermissionBanner } from "@components/PermissionBanner";
 import { SafeAreaView } from "@components/Screen";
 import { ScreenHeader } from "@components/ScreenHeader";
 import { useAppList } from "@hooks/use-app-list";
-import { useAppSettings } from "@hooks/use-app-settings";
+import { setAppEnabled } from "@services/app-settings-service";
 import { AppSummary, useAppSummaries } from "@hooks/use-app-summaries";
 import { usePermission } from "@hooks/use-permission";
 import { useSmsPermission } from "@hooks/use-sms-permission";
@@ -35,7 +35,6 @@ export default function NotificationsScreen() {
     loadMore,
   } = useAppSummaries();
   const { appMap } = useAppList(true);
-  const { toggle: toggleApp, refresh: refreshSettings } = useAppSettings();
   const { hasPermission, request, recheck } = usePermission();
   const {
     hasPermission: hasSmsPermission,
@@ -47,9 +46,11 @@ export default function NotificationsScreen() {
 
   const handleDisableApp = useCallback(
     (packageName: string, appName: string) => {
-      toggleApp(packageName, appName, false);
+      setAppEnabled(packageName, appName, false)
+        .then(refresh)
+        .catch(reportError);
     },
-    [toggleApp],
+    [refresh],
   );
 
   const handlePressApp = useCallback(
@@ -90,7 +91,6 @@ export default function NotificationsScreen() {
       triggerPushSync();
     }, 150);
     const debouncedSettings = debounce(() => {
-      refreshSettings().catch(reportError);
       // The summary query also depends on app_settings (e.g. toggles and
       // initial app discovery), even when no notification rows have changed.
       refresh().catch(reportError);
@@ -104,7 +104,7 @@ export default function NotificationsScreen() {
       debouncedSettings.cancel();
       sub.remove();
     };
-  }, [refresh, refreshSettings, triggerPushSync]);
+  }, [refresh, triggerPushSync]);
 
   useFocusEffect(
     useCallback(() => {
