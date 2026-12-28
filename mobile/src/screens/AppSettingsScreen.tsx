@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -9,30 +9,39 @@ import {
 } from "react-native";
 import { SafeAreaView } from "@components/Screen";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { useAppList } from "@hooks/use-app-list";
 import { useAppSettings } from "@hooks/use-app-settings";
 import { useAppIcon } from "@hooks/use-app-icon";
 import { AppIcon } from "@components/AppIcon";
 import { ScreenHeader } from "@components/ScreenHeader";
-import type { AppInfo } from "@services/app-list-service";
-
-type AppRow = AppInfo & { enabled: boolean };
-
-function resolveEnabled(info: AppInfo, setting?: { enabled: number }): boolean {
-  if (setting) return setting.enabled === 1;
-  // No explicit setting — system apps default to disabled, user apps to enabled.
-  return !info.isSystemApp;
-}
+import type { AppSettingRow } from "@db/app-settings";
+import { Alert } from "@components/Alert";
+import { reportError } from "@utils/error-reporter";
 
 function AppSettingsRow({
   item,
   onToggle,
 }: {
-  item: AppRow;
-  onToggle: (pkg: string, appName: string, value: boolean) => void;
+  item: AppSettingRow;
+  onToggle: (pkg: string, appName: string, value: boolean) => Promise<void>;
 }) {
   const { theme } = useUnistyles();
   const icon = useAppIcon(item.packageName);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const handleToggle = async (value: boolean) => {
+    if (!item.canToggle || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await onToggle(item.packageName, item.appName, value);
+    } catch (err) {
+      reportError(err);
+      Alert.alert("Could not save setting", "Please try again.");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
 
   return (
     <View style={styles.row}>
@@ -47,7 +56,8 @@ function AppSettingsRow({
       </View>
       <Switch
         value={item.enabled}
-        onValueChange={(val) => onToggle(item.packageName, item.appName, val)}
+        disabled={!item.canToggle || saving}
+        onValueChange={handleToggle}
         trackColor={{
           false: theme.colors.border,
           true: theme.colors.accent,
@@ -60,21 +70,16 @@ function AppSettingsRow({
 
 export default function AppSettingsScreen() {
   const [showSystem, setShowSystem] = useState(false);
-  const { appMap, ready } = useAppList(showSystem);
-  const { settings, loading, toggle } = useAppSettings();
+  const { settings, loading, loadError, refresh, toggle } = useAppSettings();
   const { theme } = useUnistyles();
   const [search, setSearch] = useState("");
 
-  const apps = useMemo<AppRow[]>(() => {
-    if (!ready) return [];
-    const list: AppRow[] = [];
-    for (const [pkg, info] of appMap) {
-      const enabled = resolveEnabled(info, settings.get(pkg));
-      list.push({ ...info, enabled });
-    }
-    list.sort((a, b) => a.appName.localeCompare(b.appName));
-    return list;
-  }, [appMap, ready, settings]);
+  const apps = useMemo(() => {
+    if (loading || loadError) return [];
+    return settings
+      .filter((row) => showSystem || !row.isSystemApp)
+      .sort((a, b) => a.appName.localeCompare(b.appName));
+  }, [settings, showSystem, loading, loadError]);
 
   const filtered = useMemo(() => {
     if (!search.trim()) return apps;
@@ -86,18 +91,11 @@ export default function AppSettingsScreen() {
     );
   }, [apps, search]);
 
-  const onToggle = useCallback(
-    (pkg: string, appName: string, value: boolean) => {
-      toggle(pkg, appName, value);
-    },
-    [toggle],
-  );
-
   const renderItem = useCallback(
-    ({ item }: { item: AppRow }) => (
-      <AppSettingsRow item={item} onToggle={onToggle} />
+    ({ item }: { item: AppSettingRow }) => (
+      <AppSettingsRow item={item} onToggle={toggle} />
     ),
-    [onToggle],
+    [toggle],
   );
 
   return (
@@ -130,14 +128,20 @@ export default function AppSettingsScreen() {
         keyExtractor={(item) => item.packageName}
         renderItem={renderItem}
         ListEmptyComponent={
-          !loading && ready ? (
+          !loading ? (
             <View style={styles.empty}>
               <Text style={styles.emptyText}>
-                {search ? "No matching apps" : "No apps found"}
+                {loadError
+                  ? "Could not load app settings"
+                  : search
+                    ? "No matching apps"
+                    : "No apps found"}
               </Text>
             </View>
           ) : undefined
         }
+        refreshing={loading}
+        onRefresh={refresh}
         ListFooterComponent={<View style={styles.listFooter} />}
         contentContainerStyle={
           filtered.length === 0 ? styles.emptyContent : styles.listContent
