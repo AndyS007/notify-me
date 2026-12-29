@@ -1,0 +1,1 @@
+ALTER TABLE `notifications` ADD `suppress_push` integer DEFAULT 0 NOT NULL;

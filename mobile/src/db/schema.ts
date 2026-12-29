@@ -39,6 +39,7 @@ export const notifications = sqliteTable(
     updatedAt: int("updated_at").notNull().default(0),
     serverRevision: int("server_revision"),
     synced: int("synced").notNull().default(0),
+    suppressPush: int("suppress_push").notNull().default(0),
   },
   (table) => [
     index("idx_pkg").on(table.packageName),

@@ -4,6 +4,7 @@ import RNAndroidNotificationListener from "react-native-android-notification-lis
 import { getLocalDeviceId } from "@api/devices";
 import { db } from "@db";
 import { notifications } from "@db/schema";
+import { queryForwardingPaused } from "@db/notification-forwarding";
 import { getAppInfo } from "./app-list-service";
 import { isAppEnabled } from "./app-settings-service";
 
@@ -58,6 +59,7 @@ export async function saveNotification(
     text,
     timestamp: now,
     updatedAt: now,
+    suppressPush: (await queryForwardingPaused(db)) ? 1 : 0,
   });
   return true;
 }

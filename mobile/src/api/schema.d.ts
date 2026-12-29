@@ -201,6 +201,8 @@ export interface components {
       timestamp: number;
       updatedAt: number;
       deletedAt?: number | null;
+      /** @default false */
+      suppressPush?: boolean;
     };
     SyncPushRequest: {
       items: components["schemas"]["SyncPushItem"][];

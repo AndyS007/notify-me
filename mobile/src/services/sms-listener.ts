@@ -12,6 +12,7 @@ import {
 } from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
 import { notifications } from "@db/schema";
+import { queryForwardingPaused } from "@db/notification-forwarding";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
 import { isAppEnabled } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
@@ -71,6 +72,7 @@ async function persistSms(address: string, body: string): Promise<boolean> {
     text: body,
     timestamp: now,
     updatedAt: now,
+    suppressPush: (await queryForwardingPaused(db)) ? 1 : 0,
   });
   return true;
 }

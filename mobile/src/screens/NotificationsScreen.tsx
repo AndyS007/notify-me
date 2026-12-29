@@ -1,3 +1,10 @@
+import { Alert } from "@components/Alert";
+import { Ionicons } from "@expo/vector-icons";
+import { db } from "@db";
+import {
+  queryForwardingPaused,
+  writeForwardingPaused,
+} from "@db/notification-forwarding";
 import { AppSummaryRow } from "@components/AppSummaryRow";
 import { EmptyState } from "@components/EmptyState";
 import { PermissionBanner } from "@components/PermissionBanner";
@@ -15,11 +22,18 @@ import { debounce } from "@utils/debounce";
 import { reportError } from "@utils/error-reporter";
 import { useRouter } from "expo-router";
 import * as SQLite from "expo-sqlite";
-import React, { useCallback, useEffect, useMemo } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AppState,
   FlatList,
   Platform,
+  Pressable,
   RefreshControl,
   Text,
   View,
@@ -43,6 +57,39 @@ export default function NotificationsScreen() {
   } = useSmsPermission();
   const { theme } = useUnistyles();
   const router = useRouter();
+  const [forwardingPaused, setForwardingPaused] = useState<boolean | null>(
+    null,
+  );
+  const [savingForwarding, setSavingForwarding] = useState(false);
+  const savingForwardingRef = useRef(false);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    void queryForwardingPaused(db).then(setForwardingPaused).catch(reportError);
+  }, []);
+
+  const toggleForwarding = useCallback(async () => {
+    if (forwardingPaused === null || savingForwardingRef.current) return;
+    savingForwardingRef.current = true;
+    setSavingForwarding(true);
+    const paused = !forwardingPaused;
+    try {
+      await writeForwardingPaused(db, paused);
+      setForwardingPaused(paused);
+      Alert.alert(
+        paused ? "Forwarding paused" : "Forwarding resumed",
+        paused
+          ? "Notifications will still be saved and synced, but push alerts from this device will not be forwarded. Tap again to resume."
+          : "New notifications will be forwarded again.",
+      );
+    } catch (err) {
+      reportError(err);
+      Alert.alert("Could not change forwarding", "Please try again.");
+    } finally {
+      savingForwardingRef.current = false;
+      setSavingForwarding(false);
+    }
+  }, [forwardingPaused]);
 
   const handleDisableApp = useCallback(
     (packageName: string, appName: string) => {
@@ -160,11 +207,55 @@ export default function NotificationsScreen() {
       <ScreenHeader
         title="Notifications"
         rightContent={
-          visibleItems.length > 0 ? (
-            <Text style={styles.subtitle}>{visibleItems.length} apps</Text>
+          Platform.OS === "android" || visibleItems.length > 0 ? (
+            <>
+              {visibleItems.length > 0 && (
+                <Text style={styles.subtitle}>{visibleItems.length} apps</Text>
+              )}
+              {Platform.OS === "android" && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    forwardingPaused
+                      ? "Resume notification forwarding"
+                      : "Pause notification forwarding"
+                  }
+                  disabled={forwardingPaused === null || savingForwarding}
+                  onPress={toggleForwarding}
+                  style={styles.forwardingButton}
+                >
+                  <Ionicons
+                    name={
+                      forwardingPaused
+                        ? "play-circle-outline"
+                        : "pause-circle-outline"
+                    }
+                    size={28}
+                    color={
+                      forwardingPaused
+                        ? theme.colors.badge
+                        : theme.colors.accent
+                    }
+                  />
+                </Pressable>
+              )}
+            </>
           ) : null
         }
       />
+
+      {Platform.OS === "android" && forwardingPaused === true && (
+        <View style={styles.forwardingBanner}>
+          <Ionicons
+            name="pause-circle"
+            size={18}
+            color={theme.colors.bannerSubtext}
+          />
+          <Text style={styles.forwardingBannerText}>
+            Forwarding paused · Notifications are still saved
+          </Text>
+        </View>
+      )}
 
       {Platform.OS === "android" && hasPermission === false && (
         <PermissionBanner onPress={request} />
@@ -216,6 +307,27 @@ const styles = StyleSheet.create((theme) => ({
   subtitle: {
     color: theme.colors.textTertiary,
     fontSize: 14,
+  },
+  forwardingButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  forwardingBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: theme.colors.bannerBg,
+  },
+  forwardingBannerText: {
+    color: theme.colors.bannerSubtext,
+    flex: 1,
+    fontSize: 13,
   },
   emptyContent: {
     flex: 1,

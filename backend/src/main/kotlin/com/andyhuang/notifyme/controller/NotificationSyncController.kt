@@ -28,6 +28,7 @@ import java.util.UUID
  *
  * `deletedAt` non-null marks a soft delete — the row is retained server-side
  * so that other devices learn about the deletion on their next pull.
+ * `suppressPush` only controls fan-out for a newly created row, not storage.
  */
 data class SyncPushItem(
     val id: String,
@@ -39,6 +40,7 @@ data class SyncPushItem(
     val timestamp: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    val suppressPush: Boolean = false,
 )
 
 data class SyncPushRequest(
@@ -242,7 +244,8 @@ class NotificationSyncController(
                         updatedAt = incomingUpdatedAt,
                     )
                 )
-                if (saved.deletedAt == null) {
+                // Paused forwarding still stores and syncs the notification.
+                if (saved.deletedAt == null && !item.suppressPush) {
                     freshlyCreated += saved
                     originDeviceIds += item.deviceId
                 }
