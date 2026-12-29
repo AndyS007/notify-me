@@ -10,7 +10,8 @@ import { useCallback } from "react";
 export function useNotificationList() {
   const { items, loading, hasMore, refresh, loadMore } = useAppSummaries();
   const { appMap } = useAppList(true);
-  const { triggerPushSync, onRefresh } = useNotificationSync(refresh);
+  const { triggerPushSync, onRefresh, refreshing } =
+    useNotificationSync(refresh);
   const router = useRouter();
 
   const handleDisableApp = useCallback(
@@ -39,6 +40,7 @@ export function useNotificationList() {
     items,
     appMap,
     loading,
+    refreshing,
     hasMore,
     loadMore,
     onRefresh,

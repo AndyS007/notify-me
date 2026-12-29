@@ -10,6 +10,7 @@ type Props = {
   items: AppSummary[];
   appMap: ReadonlyMap<string, AppInfo>;
   loading: boolean;
+  refreshing: boolean;
   hasMore: boolean;
   loadMore: () => void;
   onRefresh: () => void;
@@ -21,6 +22,7 @@ export function NotificationAppList({
   items,
   appMap,
   loading,
+  refreshing,
   hasMore,
   loadMore,
   onRefresh,
@@ -50,7 +52,7 @@ export function NotificationAppList({
       onEndReachedThreshold={0.5}
       refreshControl={
         <RefreshControl
-          refreshing={loading}
+          refreshing={refreshing}
           onRefresh={onRefresh}
           tintColor={theme.colors.refreshIndicator}
         />

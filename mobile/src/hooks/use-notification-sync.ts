@@ -1,27 +1,37 @@
-import { pullSync, pushSync } from "@services/sync-service";
+import {
+  pullSync,
+  pullSyncOnFocus,
+  pushSync,
+  pushSyncOnFocus,
+} from "@services/sync-service";
 import { debounce } from "@utils/debounce";
 import { reportError } from "@utils/error-reporter";
 import { useFocusEffect } from "expo-router";
 import * as SQLite from "expo-sqlite";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AppState } from "react-native";
 
 /** Keep the local notification list current across sync and lifecycle events. */
 export function useNotificationSync(refresh: () => Promise<void>) {
+  const [refreshing, setRefreshing] = useState(false);
   const triggerPushSync = useMemo(
     () => debounce(() => pushSync().catch((err) => reportError(err)), 1000),
     [],
   );
-  const triggerPullSync = useMemo(
-    () => debounce(() => pullSync().catch((err) => reportError(err)), 1000),
+  const triggerFocusSync = useMemo(
+    () =>
+      debounce(() => {
+        pushSyncOnFocus().catch(reportError);
+        pullSyncOnFocus().catch(reportError);
+      }, 1000),
     [],
   );
   useEffect(
     () => () => {
       triggerPushSync.cancel();
-      triggerPullSync.cancel();
+      triggerFocusSync.cancel();
     },
-    [triggerPushSync, triggerPullSync],
+    [triggerPushSync, triggerFocusSync],
   );
 
   // `addDatabaseChangeListener` fires per row, so a bulk pull would otherwise
@@ -51,8 +61,7 @@ export function useNotificationSync(refresh: () => Promise<void>) {
   useFocusEffect(
     useCallback(() => {
       refresh().catch(reportError);
-      triggerPushSync();
-      triggerPullSync();
+      triggerFocusSync();
 
       // Headless/background writes may happen while this tab stays selected,
       // without a navigation focus event when the app returns to foreground.
@@ -60,20 +69,26 @@ export function useNotificationSync(refresh: () => Promise<void>) {
         if (state === "active") refresh().catch(reportError);
       });
       return () => sub.remove();
-    }, [refresh, triggerPushSync, triggerPullSync]),
+    }, [refresh, triggerFocusSync]),
   );
 
   const onRefresh = useCallback(async () => {
+    setRefreshing(true);
     try {
-      await pullSync();
+      try {
+        await pullSync();
+      } catch (err) {
+        // Offline: still refresh from the local cache.
+        reportError(err);
+      }
+      await refresh();
+      triggerPushSync();
     } catch (err) {
-      // Pull failed (commonly: offline). Report it but still fall back to
-      // whatever's cached locally so the UI stays usable.
       reportError(err);
+    } finally {
+      setRefreshing(false);
     }
-    await refresh();
-    triggerPushSync();
   }, [refresh, triggerPushSync]);
 
-  return { triggerPushSync, onRefresh };
+  return { triggerPushSync, onRefresh, refreshing };
 }

@@ -30,7 +30,10 @@ import {
   NotificationRecord,
   useAppNotifications,
 } from "../../../../src/hooks/use-app-notifications";
-import { pullSync } from "../../../../src/services/sync-service";
+import {
+  pullSync,
+  pullSyncOnFocus,
+} from "../../../../src/services/sync-service";
 import { debounce } from "../../../../src/utils/debounce";
 import { reportError } from "../../../../src/utils/error-reporter";
 import {
@@ -88,7 +91,7 @@ export default function AppNotificationsScreen() {
       // Pull-sync runs at the global level (chat-list focus + push events),
       // but kicking it off again on focus here keeps a stale detail view
       // from lingering if the user navigated straight here.
-      pullSync().catch((err) => reportError(err));
+      pullSyncOnFocus().catch(reportError);
       refresh();
     }, [refresh]),
   );

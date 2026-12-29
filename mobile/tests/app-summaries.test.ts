@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
-import { queryAppSummaries } from "../src/db/app-summaries";
+import {
+  queryAppSummaries,
+  reuseUnchangedAppSummaries,
+} from "../src/db/app-summaries";
 import type { Db } from "../src/db";
 
 function setup(t: TestContext) {
@@ -105,4 +108,50 @@ test("reads updated app settings without changing existing notification rows", a
   assert.equal((await read()).length, 0);
   setting("com.toggle", 1);
   assert.equal((await read()).length, 1);
+});
+
+test("a silent database refresh retains the same list when nothing changes", async (t) => {
+  const { read, insert } = setup(t);
+  insert("com.chat", 100, "message");
+  const previous = await read();
+  const next = await read();
+  assert.notEqual(previous, next);
+  assert.equal(reuseUnchangedAppSummaries(previous, next), previous);
+});
+
+test("a silent refresh exposes new notifications and app setting changes", async (t) => {
+  const { read, insert, setting } = setup(t);
+  insert("com.chat", 100, "message");
+  const previous = await read();
+  insert("com.chat", 200, "new message");
+  const updated = await read();
+  assert.equal(reuseUnchangedAppSummaries(previous, updated), updated);
+  assert.equal(updated[0].totalCount, 2);
+  assert.equal(updated[0].latestTitle, "new message");
+  setting("com.chat", 0);
+  const hidden = await read();
+  assert.equal(reuseUnchangedAppSummaries(updated, hidden), hidden);
+  assert.deepEqual(hidden, []);
+});
+
+test("changes to each displayed summary field or ordering produce a new list", async (t) => {
+  const { read, insert } = setup(t);
+  insert("com.chat", 100, "message");
+  insert("com.other", 200, "other");
+  const previous = await read();
+  const changes = [
+    { packageName: "com.new" },
+    { appName: "New name" },
+    { icon: "icon" },
+    { totalCount: 2 },
+    { latestTimestamp: 300 },
+    { latestTitle: "new title" },
+    { latestText: "new text" },
+  ];
+  for (const change of changes) {
+    const next = [{ ...previous[0], ...change }, previous[1]];
+    assert.equal(reuseUnchangedAppSummaries(previous, next), next);
+  }
+  const reordered = [...previous].reverse();
+  assert.equal(reuseUnchangedAppSummaries(previous, reordered), reordered);
 });

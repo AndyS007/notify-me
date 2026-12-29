@@ -12,6 +12,28 @@ export type AppSummary = {
   latestText: string;
 };
 
+/** Keep the list reference stable when a database refresh changes no visible data. */
+export function reuseUnchangedAppSummaries(
+  previous: AppSummary[],
+  next: AppSummary[],
+): AppSummary[] {
+  return previous.length === next.length &&
+    previous.every((a, index) => {
+      const b = next[index];
+      return (
+        a.packageName === b.packageName &&
+        a.appName === b.appName &&
+        a.icon === b.icon &&
+        a.totalCount === b.totalCount &&
+        a.latestTimestamp === b.latestTimestamp &&
+        a.latestTitle === b.latestTitle &&
+        a.latestText === b.latestText
+      );
+    })
+    ? previous
+    : next;
+}
+
 /**
  * A missing settings row must not hide already-synced notifications.
  * Local capture is opt-in independently of historical visibility.
