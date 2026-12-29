@@ -21,11 +21,12 @@ import {
   View,
 } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
-import { AppIcon } from "../../../../src/components/AppIcon";
+import { NotificationDetailHeader } from "../../../../src/components/notifications/NotificationDetailHeader";
 import { NotificationItem } from "../../../../src/components/NotificationItem";
 import { SafeAreaView } from "../../../../src/components/Screen";
 import { useAppIcon } from "../../../../src/hooks/use-app-icon";
 import { useAppList } from "../../../../src/hooks/use-app-list";
+import { useNotificationSelection } from "../../../../src/hooks/use-notification-selection";
 import {
   NotificationRecord,
   useAppNotifications,
@@ -70,6 +71,7 @@ export default function AppNotificationsScreen() {
   const displayName =
     appInfo?.appName || params.appName || packageName || "Unknown app";
   const icon = asyncIcon ?? null;
+  const selection = useNotificationSelection(packageName, displayName, refresh);
 
   // Keep the local list fresh when the headless task or sync writes new rows.
   // `addDatabaseChangeListener` fires once per row, so a bulk pull (hundreds of
@@ -159,24 +161,21 @@ export default function AppNotificationsScreen() {
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.backButton}
-          hitSlop={12}
-        >
-          <Ionicons name="chevron-back" size={26} color={theme.colors.accent} />
-        </TouchableOpacity>
-        <AppIcon iconBase64={icon} appName={displayName} size={36} />
-        <View style={styles.headerText}>
-          <Text style={styles.title} numberOfLines={1}>
-            {displayName}
-          </Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {items.length} loaded
-          </Text>
-        </View>
-      </View>
+      <NotificationDetailHeader
+        displayName={displayName}
+        icon={icon}
+        loadedCount={items.length}
+        selecting={selection.selecting}
+        selectedCount={selection.selectedIds.size}
+        allSelected={selection.allSelected}
+        busy={selection.busy}
+        onBack={() => router.back()}
+        onSelect={() => selection.beginSelection()}
+        onCancel={selection.cancelSelection}
+        onSelectAll={selection.selectAll}
+        onDelete={selection.deleteSelected}
+        onClearAll={selection.clearAll}
+      />
 
       {!loading && items.length === 0 ? (
         <View style={styles.empty}>
@@ -188,7 +187,27 @@ export default function AppNotificationsScreen() {
             ref={listRef}
             sections={sections}
             keyExtractor={(item) => item.clientId}
-            renderItem={({ item }) => <NotificationItem item={item} />}
+            extraData={selection.selectedIds}
+            renderItem={({ item }) => (
+              <NotificationItem
+                item={item}
+                selected={
+                  selection.selecting
+                    ? selection.selectedIds.has(item.id)
+                    : undefined
+                }
+                onPress={
+                  selection.selecting
+                    ? () => selection.toggle(item.id)
+                    : undefined
+                }
+                onLongPress={
+                  selection.selecting
+                    ? undefined
+                    : () => selection.beginSelection(item.id)
+                }
+              />
+            )}
             renderSectionHeader={({ section }) => (
               <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionHeaderPill}>
@@ -218,7 +237,7 @@ export default function AppNotificationsScreen() {
               />
             }
           />
-          {showScrollToTop && (
+          {showScrollToTop && !selection.selecting && (
             <TouchableOpacity
               style={styles.fab}
               onPress={scrollToTop}
@@ -243,32 +262,6 @@ const styles = StyleSheet.create((theme) => ({
   root: {
     flex: 1,
     backgroundColor: theme.colors.background,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.divider,
-    backgroundColor: theme.colors.surface,
-  },
-  backButton: {
-    paddingHorizontal: 4,
-  },
-  headerText: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    color: theme.colors.text,
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  subtitle: {
-    color: theme.colors.textTertiary,
-    fontSize: 12,
   },
   listWrap: {
     flex: 1,

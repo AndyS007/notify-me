@@ -1,18 +1,52 @@
 import React from "react";
+import { Ionicons } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
+import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { NotificationRecord } from "@db/schema";
 import { formatExactTime } from "@utils/format-time";
 
 type Props = {
   item: NotificationRecord;
   onLongPress?: () => void;
+  onPress?: () => void;
+  selected?: boolean;
 };
 
-export function NotificationItem({ item, onLongPress }: Props) {
+export function NotificationItem({
+  item,
+  onLongPress,
+  onPress,
+  selected,
+}: Props) {
+  const { theme } = useUnistyles();
   return (
-    <Pressable style={styles.container} onLongPress={onLongPress}>
-      <View style={styles.bubble}>
+    <Pressable
+      style={[styles.container, selected !== undefined && styles.selectable]}
+      onLongPress={onLongPress}
+      onPress={onPress}
+      accessibilityRole={selected === undefined ? undefined : "checkbox"}
+      accessibilityState={
+        selected === undefined ? undefined : { checked: selected }
+      }
+      accessibilityLabel={
+        selected === undefined
+          ? undefined
+          : [item.title, item.text].filter(Boolean).join(", ")
+      }
+    >
+      {selected !== undefined && (
+        <Ionicons
+          name={selected ? "checkmark-circle" : "ellipse-outline"}
+          size={24}
+          color={selected ? theme.colors.accent : theme.colors.textTertiary}
+        />
+      )}
+      <View
+        style={[
+          styles.bubble,
+          selected !== undefined && styles.selectableBubble,
+        ]}
+      >
         <View style={styles.content}>
           {!!item.title && (
             <Text style={styles.title} numberOfLines={1}>
@@ -35,6 +69,12 @@ const styles = StyleSheet.create((theme) => ({
     paddingHorizontal: 12,
     paddingVertical: 3,
   },
+  selectable: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  selectableBubble: { flex: 1 },
   bubble: {
     flexDirection: "row",
     alignItems: "flex-end",
