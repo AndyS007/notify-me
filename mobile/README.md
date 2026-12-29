@@ -48,3 +48,26 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+## Production releases
+
+GitHub Actions runs `Deploy mobile and web to production` on mobile changes
+merged into `main` (or manually via Actions → Run workflow on `main`).
+Configure the repository Actions secret `EXPO_TOKEN` with an Expo access token
+that can build, update, submit and deploy this project.
+
+- Android and iOS: calculate the platform's production fingerprint and look for
+  a successful production build with the matching runtime and channel.
+  If one exists, publish an OTA update to the production branch for that
+  platform. Otherwise, start an EAS production build; iOS is automatically
+  submitted to App Store Connect, and Android is not submitted to Play Store.
+- Web: export with Expo's production environment, then deploy to EAS Hosting.
+
+Build and submission credentials stay in Expo; production environment variables
+for updates and web exports are loaded from Expo. Variables marked Secret in
+Expo are not available to local bundling on GitHub Actions; if a bundling step
+requires such a secret (for example, Sentry source-map upload), configure it
+separately in GitHub Actions.
+
+This replaces the old Expo Workflows, not the Expo Build/Update/Submit/Hosting
+services. Their own service quotas still apply.
