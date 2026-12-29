@@ -66,9 +66,9 @@ jobs:
             eas update --branch production --platform "$PLATFORM" --environment production \
               --message "$(git log -1 --format=%s)" --non-interactive
           elif [[ "$PLATFORM" == ios ]]; then
-            eas build --platform ios --profile production --auto-submit-with-profile production --non-interactive
+            eas build --platform ios --profile production --auto-submit-with-profile production --non-interactive --no-wait
           else
-            eas build --platform android --profile production --non-interactive
+            eas build --platform android --profile production --non-interactive --no-wait
           fi
 
       - name: Deploy web
