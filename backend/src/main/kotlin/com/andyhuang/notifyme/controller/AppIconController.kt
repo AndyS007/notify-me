@@ -2,6 +2,11 @@ package com.andyhuang.notifyme.controller
 
 import com.andyhuang.notifyme.entity.AppIcon
 import com.andyhuang.notifyme.repository.AppIconRepository
+import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.parameters.RequestBody as OpenApiBody
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus.*
@@ -24,6 +29,7 @@ private const val MAX_BYTES = 262144
 private val ttl = Duration.ofMinutes(5)
 private val packagePattern = Regex("[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*)+")
 
+@Schema(requiredProperties = ["canPublish"])
 data class IconAccess(val downloadUrl: String? = null, val canPublish: Boolean = false)
 
 @RestController
@@ -49,9 +55,15 @@ class AppIconController(
         return IconAccess(download.url().toString())
     }
 
+    @Operation(
+        requestBody = OpenApiBody(
+            required = true,
+            content = [Content(mediaType = "image/png", schema = Schema(type = "string", format = "binary"))],
+        ),
+    )
     @PostMapping(consumes = ["image/png"])
     @ResponseStatus(NO_CONTENT)
-    fun upload(@PathVariable pkg: String, body: InputStream) {
+    fun upload(@PathVariable pkg: String, @Parameter(hidden = true) body: InputStream) {
         checkPackage(pkg)
         if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
 

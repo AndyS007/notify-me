@@ -4,24 +4,28 @@ import com.andyhuang.notifyme.entity.AppSetting
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
 import com.andyhuang.notifyme.repository.AppSettingRepository
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
 
+@Schema(requiredProperties = ["packageName", "appName", "enabled", "isSystemApp", "updatedAt"])
 data class AppSettingItem(
     val packageName: String,
     val appName: String,
     val enabled: Boolean,
-    val isSystemApp: Boolean,
+    @get:Schema(name = "isSystemApp") val isSystemApp: Boolean,
     val updatedAt: Long,
 )
 
+@Schema(requiredProperties = ["settings"])
 data class SyncAppSettingsRequest(
     val settings: List<AppSettingItem>,
 )
 
+@Schema(requiredProperties = ["created", "updated"])
 data class SyncAppSettingsResponse(
     val created: Int,
     val updated: Int,

@@ -4,6 +4,7 @@ import com.andyhuang.notifyme.entity.Notification
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
 import com.andyhuang.notifyme.repository.NotificationRepository
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.ResponseEntity
@@ -11,6 +12,9 @@ import org.springframework.web.bind.annotation.*
 
 // ---- DTOs ----
 
+@Schema(requiredProperties = [
+    "id", "deviceId", "packageName", "appName", "title", "text", "timestamp", "createdAt", "updatedAt", "revision",
+])
 data class NotificationResponse(
     val id: String,
     val deviceId: String,
@@ -25,6 +29,7 @@ data class NotificationResponse(
     val revision: Long,
 )
 
+@Schema(requiredProperties = ["packageName", "appName", "totalCount", "latest"])
 data class AppSummaryResponse(
     val packageName: String,
     val appName: String,
@@ -32,6 +37,7 @@ data class AppSummaryResponse(
     val latest: NotificationResponse,
 )
 
+@Schema(requiredProperties = ["content", "page", "size", "totalElements", "totalPages"])
 data class AppSummaryPageResponse(
     val content: List<AppSummaryResponse>,
     val page: Int,

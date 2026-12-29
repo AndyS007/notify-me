@@ -1,34 +1,13 @@
-import { getClerkInstance } from "@clerk/expo";
-import { config } from "@/src/config";
-
-type Access = { downloadUrl?: string; canPublish: boolean };
-
-// Only the application API receives Clerk tokens. Never forward one to storage.
-async function request(pkg: string, body?: ArrayBuffer) {
-  const token = await getClerkInstance().session?.getToken();
-  if (!token) throw new Error("No active session");
-  const response = await fetch(
-    `${config.apiBaseUrl}/app-icons/${encodeURIComponent(pkg)}`,
-    {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(body ? { "Content-Type": "image/png" } : {}),
-      },
-      body,
-    },
-  );
-  if (body && response.status === 409) return response;
-  if (!response.ok) throw new Error(`Icon API returned ${response.status}`);
-  return response;
-}
+import { ApiError, client } from "./client";
 
 const pending = new Map<string, Promise<string | null>>();
 const cache = new Map<string, string>();
 const retryAfter = new Map<string, number>();
 
 async function resolveIcon(pkg: string, local?: string) {
-  const access: Access = await (await request(pkg)).json();
+  const params = { path: { pkg } };
+  const { data: access } = await client.GET("/app-icons/{pkg}", { params });
+  if (!access) return null;
   if (access.downloadUrl) {
     if (local) return local;
     const download = await fetch(access.downloadUrl);
@@ -42,7 +21,18 @@ async function resolveIcon(pkg: string, local?: string) {
 
   const bytes = Uint8Array.from(atob(local), (c) => c.charCodeAt(0));
   if (!bytes.length || bytes.length > 262144) return null;
-  await request(pkg, bytes.buffer);
+  try {
+    await client.POST("/app-icons/{pkg}", {
+      params,
+      headers: { "Content-Type": "image/png" },
+      body: local,
+      // The native icon is base64. Send raw bytes, never JSON.
+      bodySerializer: () => bytes.buffer,
+    });
+  } catch (error) {
+    // A concurrent upload already populated the shared catalog.
+    if (!(error instanceof ApiError && error.status === 409)) throw error;
+  }
   return local;
 }
 
