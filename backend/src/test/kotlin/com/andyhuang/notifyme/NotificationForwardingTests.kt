@@ -20,6 +20,8 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.context.annotation.Import
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -33,6 +35,7 @@ class NotificationForwardingTests @Autowired constructor(
     private val sync: NotificationSyncController,
     private val users: UserRepository,
     private val devices: DeviceRepository,
+    private val transactions: PlatformTransactionManager,
 ) {
     @MockitoBean lateinit var cache: DeviceCache
     @MockitoBean lateinit var revisions: NotificationRevisionService
@@ -52,6 +55,13 @@ class NotificationForwardingTests @Autowired constructor(
         }
     }
 
+    // The real HTTP request has an open persistence context. Supply one for
+    // the direct controller call without wrapping the preceding push transaction.
+    private fun pullIds(http: MockHttpServletRequest): List<String> =
+        TransactionTemplate(transactions).execute {
+            sync.pull(0, null, 200, http).body!!.items.map { it.id }
+        }!!
+
     private fun item(timestamp: Long) = SyncPushItem(
         UUID.randomUUID().toString(), "android", "pkg", "App", "Title", "Text",
         timestamp, timestamp,
@@ -64,7 +74,7 @@ class NotificationForwardingTests @Autowired constructor(
         Mockito.`when`(revisions.next()).thenReturn(1L)
         Mockito.`when`(revisions.peek()).thenReturn(1L)
         assertTrue(sync.push(SyncPushRequest(listOf(item)), http).body!!.results.single().accepted)
-        assertEquals(item.id, sync.pull(0, null, 200, http).body!!.items.single().id)
+        assertEquals(item.id, pullIds(http).single())
         // Even retrying without the suppression flag must not fan out an existing row.
         sync.push(SyncPushRequest(listOf(item.copy(suppressPush = false))), http)
         Mockito.verifyNoInteractions(pushes)
@@ -79,7 +89,7 @@ class NotificationForwardingTests @Autowired constructor(
         Mockito.`when`(revisions.peek()).thenReturn(2L)
         val result = sync.push(SyncPushRequest(listOf(paused, resumed)), http).body!!
         assertTrue(result.results.all { it.accepted })
-        assertEquals(listOf(paused.id, resumed.id), sync.pull(0, null, 200, http).body!!.items.map { it.id })
+        assertEquals(listOf(paused.id, resumed.id), pullIds(http))
         Mockito.verify(pushes).sendAsync(listOf(ExpoPushMessage(
             to = "token", title = "App", body = "Title — Text",
             data = mapOf(
