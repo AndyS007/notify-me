@@ -1,12 +1,10 @@
 package com.andyhuang.notifyme.controller
 
 import com.andyhuang.notifyme.entity.AppIcon
-import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.repository.AppIconRepository
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus.*
-import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
 import software.amazon.awssdk.core.sync.RequestBody
@@ -15,6 +13,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.time.Duration
 import java.util.UUID
 import javax.imageio.ImageIO
@@ -26,7 +25,6 @@ private val ttl = Duration.ofMinutes(5)
 private val packagePattern = Regex("[A-Za-z][A-Za-z0-9_]*(?:[.][A-Za-z][A-Za-z0-9_]*)+")
 
 data class IconAccess(val downloadUrl: String? = null, val canPublish: Boolean = false)
-data class IconUpload(val id: UUID, val uploadUrl: String)
 
 @RestController
 @RequestMapping("/app-icons/{pkg}")
@@ -40,11 +38,6 @@ class AppIconController(
         if (pkg.length > 255 || !packagePattern.matches(pkg)) throw ResponseStatusException(BAD_REQUEST)
     }
 
-    private fun checkMissing(pkg: String) {
-        checkPackage(pkg)
-        if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
-    }
-
     @GetMapping
     fun lookup(@PathVariable pkg: String): IconAccess {
         checkPackage(pkg)
@@ -56,52 +49,26 @@ class AppIconController(
         return IconAccess(download.url().toString())
     }
 
-    @PostMapping("/upload")
-    fun prepare(
-        @PathVariable pkg: String,
-        @RequestParam size: Long,
-        @AuthenticationPrincipal user: User,
-    ): IconUpload {
-        checkMissing(pkg)
-        if (size !in 1L..MAX_BYTES.toLong()) throw ResponseStatusException(BAD_REQUEST)
-        val id = UUID.randomUUID()
-        val upload = signer.presignPutObject { request ->
-            request.signatureDuration(ttl).putObjectRequest {
-                it.bucket(BUCKET).key("pending-icons/${user.id}/$pkg/$id")
-                    .contentType("image/png").contentLength(size)
-            }
-        }
-        return IconUpload(id, upload.url().toString())
-    }
-
-    @PostMapping("/upload/{id}")
+    @PostMapping(consumes = ["image/png"])
     @ResponseStatus(NO_CONTENT)
-    fun publish(@PathVariable pkg: String, @PathVariable id: UUID, @AuthenticationPrincipal user: User) {
+    fun upload(@PathVariable pkg: String, body: InputStream) {
         checkPackage(pkg)
-        val pending = "pending-icons/${user.id}/$pkg/$id"
-        try {
-            if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
-            val bytes = storage.getObject { it.bucket(BUCKET).key(pending) }
-                .use { it.readNBytes(MAX_BYTES + 1) }
-            val png = normalizeIcon(bytes)
-            // Never publish a key that a still-valid PUT URL can overwrite.
-            val key = "app-icons/$pkg/${UUID.randomUUID()}.png"
-            storage.putObject({ it.bucket(BUCKET).key(key).contentType("image/png") }, RequestBody.fromBytes(png))
-            try {
-                icons.saveAndFlush(AppIcon(pkg, key))
-            } catch (e: DataIntegrityViolationException) {
-                // Another device may have published while this upload was in progress.
-                remove(key)
-                if (!icons.existsById(pkg)) throw e
-                throw ResponseStatusException(CONFLICT)
-            }
-        } finally {
-            remove(pending)
-        }
-    }
+        if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
 
-    private fun remove(key: String) {
-        runCatching { storage.deleteObject { it.bucket(BUCKET).key(key) } }
+        // Bound the read even for chunked requests without a Content-Length.
+        val bytes = body.readNBytes(MAX_BYTES + 1)
+        if (bytes.size > MAX_BYTES) throw ResponseStatusException(PAYLOAD_TOO_LARGE)
+        val png = normalizeIcon(bytes)
+        // Concurrent inserts must never write to the same object.
+        val key = "app-icons/$pkg/${UUID.randomUUID()}.png"
+        storage.putObject({ it.bucket(BUCKET).key(key).contentType("image/png") }, RequestBody.fromBytes(png))
+        try {
+            icons.saveAndFlush(AppIcon(pkg, key))
+        } catch (e: DataIntegrityViolationException) {
+            runCatching { storage.deleteObject { it.bucket(BUCKET).key(key) } }
+            if (!icons.existsById(pkg)) throw e
+            throw ResponseStatusException(CONFLICT)
+        }
     }
 }
 
