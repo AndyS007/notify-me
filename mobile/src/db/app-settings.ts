@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "./index";
-import { appSettings } from "./schema";
+import { appSettings, syncState } from "./schema";
 
 export type AppSettingRecord = typeof appSettings.$inferSelect;
 export const OWN_PACKAGE_NAME = "com.andys007.notifyme";
@@ -50,6 +50,41 @@ export async function queryIsAppEnabled(
     .where(eq(appSettings.packageName, packageName))
     .limit(1);
   return resolveCaptureEnabled(packageName, rows[0]);
+}
+
+const CAPTURE_PAUSED_KEY = "notification_capture_paused";
+
+export async function queryCapturePaused(
+  database: Pick<Db, "select">,
+): Promise<boolean> {
+  const rows = await database
+    .select({ value: syncState.value })
+    .from(syncState)
+    .where(eq(syncState.key, CAPTURE_PAUSED_KEY))
+    .limit(1);
+  return rows[0]?.value === "1";
+}
+
+export async function writeCapturePaused(
+  database: Pick<Db, "insert">,
+  paused: boolean,
+): Promise<void> {
+  const value = paused ? "1" : "0";
+  await database
+    .insert(syncState)
+    .values({ key: CAPTURE_PAUSED_KEY, value })
+    .onConflictDoUpdate({ target: syncState.key, set: { value } });
+}
+
+/** Global pause takes precedence over the per-app opt-in. */
+export async function queryCanCaptureNotification(
+  database: Pick<Db, "select">,
+  packageName: string,
+): Promise<boolean> {
+  return (
+    !(await queryCapturePaused(database)) &&
+    (await queryIsAppEnabled(database, packageName))
+  );
 }
 
 /** Preserve discovery metadata and all other settings when the user toggles. */

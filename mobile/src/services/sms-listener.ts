@@ -13,7 +13,7 @@ import {
 import { db } from "@db";
 import { notifications } from "@db/schema";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
-import { isAppEnabled } from "./app-settings-service";
+import { canCaptureNotification } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
 
 export type SmsPermissionStatus = {
@@ -59,7 +59,7 @@ function parseNativeSmsPayload(raw: string): { address: string; body: string } {
 
 async function persistSms(address: string, body: string): Promise<boolean> {
   if (!address && !body) return false;
-  if (!(await isAppEnabled(SMS_PACKAGE_NAME))) return false;
+  if (!(await canCaptureNotification(SMS_PACKAGE_NAME))) return false;
   const deviceId = await getLocalDeviceId();
   const now = Date.now();
   await db.insert(notifications).values({
