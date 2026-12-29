@@ -10,10 +10,6 @@ import type { SyncRecord } from "@api/backend";
 import { db } from "@db";
 import { notifications } from "@db/schema";
 import {
-  queryForwardingPaused,
-  shouldSuppressPush,
-} from "@db/notification-forwarding";
-import {
   SYNC_KEYS,
   getSyncStateNumber,
   getSyncStateValue,
@@ -66,7 +62,6 @@ export async function pushSync(): Promise<{
 
     for (let i = 0; i < pending.length; i += PUSH_BATCH_SIZE) {
       const chunk = pending.slice(i, i + PUSH_BATCH_SIZE);
-      const paused = await queryForwardingPaused(db);
 
       const resp = await syncPushApi({
         items: chunk.map((n) => ({
@@ -79,7 +74,6 @@ export async function pushSync(): Promise<{
           timestamp: n.timestamp,
           updatedAt: n.updatedAt,
           deletedAt: n.deletedAt ?? undefined,
-          suppressPush: shouldSuppressPush(paused, n.suppressPush),
         })),
       });
 
@@ -294,3 +288,5 @@ async function ingestRecords(records: SyncRecord[]): Promise<number> {
   }
   return touched;
 }
+
+

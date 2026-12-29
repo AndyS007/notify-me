@@ -4,9 +4,8 @@ import RNAndroidNotificationListener from "react-native-android-notification-lis
 import { getLocalDeviceId } from "@api/devices";
 import { db } from "@db";
 import { notifications } from "@db/schema";
-import { queryForwardingPaused } from "@db/notification-forwarding";
 import { getAppInfo } from "./app-list-service";
-import { isAppEnabled } from "./app-settings-service";
+import { canCaptureNotification } from "./app-settings-service";
 
 export type RawNotification = {
   app: string;
@@ -39,7 +38,7 @@ export async function saveNotification(
 ): Promise<boolean> {
   const packageName = typeof payload?.app === "string" ? payload.app : "";
   // Unknown / disabled packages must not be persisted or handled further.
-  if (!(await isAppEnabled(packageName))) return false;
+  if (!(await canCaptureNotification(packageName))) return false;
   const title = typeof payload.title === "string" ? payload.title : "";
   const text =
     (typeof payload.text === "string" && payload.text) ||
@@ -59,7 +58,6 @@ export async function saveNotification(
     text,
     timestamp: now,
     updatedAt: now,
-    suppressPush: (await queryForwardingPaused(db)) ? 1 : 0,
   });
   return true;
 }

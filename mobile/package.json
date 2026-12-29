@@ -12,7 +12,7 @@
     "prebuild:clean": "expo prebuild --clean",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:notifications": "node --import tsx --test tests/app-summaries.test.ts tests/app-settings.test.ts tests/notification-forwarding.test.ts",
+    "test:notifications": "node --import tsx --test tests/app-summaries.test.ts tests/app-settings.test.ts",
     "db:generate": "drizzle-kit generate",
     "api:types": "openapi-typescript http://localhost:8080/v3/api-docs -o src/api/schema.d.ts",
     "prepare": "husky"

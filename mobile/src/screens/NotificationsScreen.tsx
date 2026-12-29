@@ -1,17 +1,16 @@
 import { Alert } from "@components/Alert";
 import { Ionicons } from "@expo/vector-icons";
-import { db } from "@db";
-import {
-  queryForwardingPaused,
-  writeForwardingPaused,
-} from "@db/notification-forwarding";
 import { AppSummaryRow } from "@components/AppSummaryRow";
 import { EmptyState } from "@components/EmptyState";
 import { PermissionBanner } from "@components/PermissionBanner";
 import { SafeAreaView } from "@components/Screen";
 import { ScreenHeader } from "@components/ScreenHeader";
 import { useAppList } from "@hooks/use-app-list";
-import { setAppEnabled } from "@services/app-settings-service";
+import {
+  isCapturePaused,
+  setCapturePaused,
+  setAppEnabled,
+} from "@services/app-settings-service";
 import { AppSummary, useAppSummaries } from "@hooks/use-app-summaries";
 import { usePermission } from "@hooks/use-permission";
 import { useSmsPermission } from "@hooks/use-sms-permission";
@@ -57,39 +56,37 @@ export default function NotificationsScreen() {
   } = useSmsPermission();
   const { theme } = useUnistyles();
   const router = useRouter();
-  const [forwardingPaused, setForwardingPaused] = useState<boolean | null>(
-    null,
-  );
-  const [savingForwarding, setSavingForwarding] = useState(false);
-  const savingForwardingRef = useRef(false);
+  const [capturePaused, setCapturePausedState] = useState<boolean | null>(null);
+  const [savingCapture, setSavingCapture] = useState(false);
+  const savingCaptureRef = useRef(false);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
-    void queryForwardingPaused(db).then(setForwardingPaused).catch(reportError);
+    void isCapturePaused().then(setCapturePausedState).catch(reportError);
   }, []);
 
-  const toggleForwarding = useCallback(async () => {
-    if (forwardingPaused === null || savingForwardingRef.current) return;
-    savingForwardingRef.current = true;
-    setSavingForwarding(true);
-    const paused = !forwardingPaused;
+  const toggleCapture = useCallback(async () => {
+    if (capturePaused === null || savingCaptureRef.current) return;
+    savingCaptureRef.current = true;
+    setSavingCapture(true);
+    const paused = !capturePaused;
     try {
-      await writeForwardingPaused(db, paused);
-      setForwardingPaused(paused);
+      await setCapturePaused(paused);
+      setCapturePausedState(paused);
       Alert.alert(
-        paused ? "Forwarding paused" : "Forwarding resumed",
+        paused ? "Capture paused" : "Capture resumed",
         paused
-          ? "Notifications will still be saved and synced, but push alerts from this device will not be forwarded. Tap again to resume."
-          : "New notifications will be forwarded again.",
+          ? "New notifications will not be recorded or forwarded until you resume."
+          : "New notifications from enabled apps will be recorded again.",
       );
     } catch (err) {
       reportError(err);
-      Alert.alert("Could not change forwarding", "Please try again.");
+      Alert.alert("Could not change capture setting", "Please try again.");
     } finally {
-      savingForwardingRef.current = false;
-      setSavingForwarding(false);
+      savingCaptureRef.current = false;
+      setSavingCapture(false);
     }
-  }, [forwardingPaused]);
+  }, [capturePaused]);
 
   const handleDisableApp = useCallback(
     (packageName: string, appName: string) => {
@@ -216,25 +213,23 @@ export default function NotificationsScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={
-                    forwardingPaused
-                      ? "Resume notification forwarding"
-                      : "Pause notification forwarding"
+                    capturePaused
+                      ? "Resume notification capture"
+                      : "Pause notification capture"
                   }
-                  disabled={forwardingPaused === null || savingForwarding}
-                  onPress={toggleForwarding}
-                  style={styles.forwardingButton}
+                  disabled={capturePaused === null || savingCapture}
+                  onPress={toggleCapture}
+                  style={styles.captureButton}
                 >
                   <Ionicons
                     name={
-                      forwardingPaused
+                      capturePaused
                         ? "play-circle-outline"
                         : "pause-circle-outline"
                     }
                     size={28}
                     color={
-                      forwardingPaused
-                        ? theme.colors.badge
-                        : theme.colors.accent
+                      capturePaused ? theme.colors.badge : theme.colors.accent
                     }
                   />
                 </Pressable>
@@ -244,15 +239,15 @@ export default function NotificationsScreen() {
         }
       />
 
-      {Platform.OS === "android" && forwardingPaused === true && (
-        <View style={styles.forwardingBanner}>
+      {Platform.OS === "android" && capturePaused === true && (
+        <View style={styles.captureBanner}>
           <Ionicons
             name="pause-circle"
             size={18}
             color={theme.colors.bannerSubtext}
           />
-          <Text style={styles.forwardingBannerText}>
-            Forwarding paused · Notifications are still saved
+          <Text style={styles.captureBannerText}>
+            Capture paused · New notifications are not recorded
           </Text>
         </View>
       )}
@@ -308,13 +303,13 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.textTertiary,
     fontSize: 14,
   },
-  forwardingButton: {
+  captureButton: {
     minWidth: 44,
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
-  forwardingBanner: {
+  captureBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -324,7 +319,7 @@ const styles = StyleSheet.create((theme) => ({
     borderRadius: 8,
     backgroundColor: theme.colors.bannerBg,
   },
-  forwardingBannerText: {
+  captureBannerText: {
     color: theme.colors.bannerSubtext,
     flex: 1,
     fontSize: 13,

@@ -12,9 +12,8 @@ import {
 } from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
 import { notifications } from "@db/schema";
-import { queryForwardingPaused } from "@db/notification-forwarding";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
-import { isAppEnabled } from "./app-settings-service";
+import { canCaptureNotification } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
 
 export type SmsPermissionStatus = {
@@ -60,7 +59,7 @@ function parseNativeSmsPayload(raw: string): { address: string; body: string } {
 
 async function persistSms(address: string, body: string): Promise<boolean> {
   if (!address && !body) return false;
-  if (!(await isAppEnabled(SMS_PACKAGE_NAME))) return false;
+  if (!(await canCaptureNotification(SMS_PACKAGE_NAME))) return false;
   const deviceId = await getLocalDeviceId();
   const now = Date.now();
   await db.insert(notifications).values({
@@ -72,7 +71,6 @@ async function persistSms(address: string, body: string): Promise<boolean> {
     text: body,
     timestamp: now,
     updatedAt: now,
-    suppressPush: (await queryForwardingPaused(db)) ? 1 : 0,
   });
   return true;
 }

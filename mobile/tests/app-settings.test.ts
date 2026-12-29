@@ -10,6 +10,9 @@ import {
   OWN_PACKAGE_NAME,
   queryAppSettings,
   queryIsAppEnabled,
+  queryCapturePaused,
+  queryCanCaptureNotification,
+  writeCapturePaused,
   writeAppEnabled,
   writeDiscoveredApps,
   SMS_PACKAGE_NAME,
@@ -57,6 +60,9 @@ function setup(t: TestContext) {
     save,
     read: () => queryAppSettings(proxy),
     captures: (pkg: string) => queryIsAppEnabled(proxy, pkg),
+    canCapture: (pkg: string) => queryCanCaptureNotification(proxy, pkg),
+    isPaused: () => queryCapturePaused(proxy),
+    pause: (paused: boolean) => writeCapturePaused(proxy, paused),
     toggle: (pkg: string, name: string, enabled: boolean) =>
       writeAppEnabled(proxy, pkg, name, enabled),
     discover: (apps: Parameters<typeof writeDiscoveredApps>[1]) =>
@@ -243,4 +249,27 @@ test("recommendations match installed package IDs, retain toggles, and respect s
       .packageName,
     "com.google.android.apps.messaging",
   );
+});
+
+test("global pause blocks notification and SMS capture without changing per-app settings", async (t) => {
+  const { save, read, canCapture, isPaused, pause } = setup(t);
+  save("com.example.chat", "Chat", 1, 0);
+  save(SMS_PACKAGE_NAME, SMS_APP_NAME, 1, 0);
+  save("com.example.off", "Disabled", 0, 0);
+  assert.equal(await isPaused(), false);
+  assert.equal(await canCapture("com.example.chat"), true);
+  assert.equal(await canCapture(SMS_PACKAGE_NAME), true);
+
+  await pause(true);
+  assert.equal(await isPaused(), true);
+  assert.equal(await canCapture("com.example.chat"), false);
+  assert.equal(await canCapture(SMS_PACKAGE_NAME), false);
+  assert.equal((await read()).filter((r) => r.enabled).length, 2);
+
+  await pause(false);
+  assert.equal(await isPaused(), false);
+  assert.equal(await canCapture("com.example.chat"), true);
+  assert.equal(await canCapture(SMS_PACKAGE_NAME), true);
+  assert.equal(await canCapture("com.example.off"), false);
+  assert.equal(await canCapture("com.unknown"), false);
 });
