@@ -1,3 +1,4 @@
+import { isNull } from "drizzle-orm";
 import {
   int,
   sqliteTable,
@@ -45,6 +46,9 @@ export const notifications = sqliteTable(
     index("idx_ts").on(table.timestamp),
     uniqueIndex("idx_notifications_client_id").on(table.clientId),
     index("idx_notifications_pkg_ts").on(table.packageName, table.timestamp),
+    index("idx_notifications_active_pkg_ts_id")
+      .on(table.packageName, table.timestamp, table.id)
+      .where(isNull(table.deletedAt)),
   ],
 );
 

@@ -24,9 +24,17 @@ function setup(t: TestContext) {
 
   // Same SQLite-proxy row mapping as the web adapter. Execute the actual
   // production Drizzle query against a database created by app migrations.
+  let lastQuery:
+    | { sql: string; params: SQLInputValue[]; rowCount: number }
+    | undefined;
   const proxy = drizzle(async (sql, params, method) => {
     assert.equal(method, "all");
     const rows = sqlite.prepare(sql).all(...(params as SQLInputValue[]));
+    lastQuery = {
+      sql,
+      params: params as SQLInputValue[],
+      rowCount: rows.length,
+    };
     return { rows: rows.map((row) => Object.values(row)) };
   });
   const read = () => queryAppSummaries(proxy as unknown as Pick<Db, "select">);
@@ -58,7 +66,16 @@ function setup(t: TestContext) {
       )
       .run(packageName, enabled);
   };
-  return { read, insert, setting };
+  return {
+    read,
+    insert,
+    setting,
+    sqlite,
+    lastQuery: () => {
+      assert.ok(lastQuery);
+      return lastQuery;
+    },
+  };
 }
 
 test("shows captured and synced notifications before app settings exist", async (t) => {
@@ -154,4 +171,86 @@ test("changes to each displayed summary field or ordering produce a new list", a
   }
   const reordered = [...previous].reverse();
   assert.equal(reuseUnchangedAppSummaries(previous, reordered), reordered);
+});
+
+test("latest live record provides all summary fields and resolves timestamp ties by id", async (t) => {
+  const { read, sqlite, insert } = setup(t);
+  const add = sqlite.prepare(
+    `INSERT INTO notifications
+       (client_id, package_name, app_name, icon, timestamp, title, text)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  add.run("older", "com.chat", "Old name", "old-icon", 100, "old", "text");
+  add.run(
+    "tie-1",
+    "com.chat",
+    "First",
+    "first-icon",
+    200,
+    "first",
+    "first text",
+  );
+  add.run(
+    "tie-2",
+    "com.chat",
+    "Newest",
+    "new-icon",
+    200,
+    "latest",
+    "latest text",
+  );
+  insert("com.chat", 300, "deleted", 400);
+
+  assert.deepEqual(await read(), [
+    {
+      packageName: "com.chat",
+      appName: "Newest",
+      icon: "new-icon",
+      totalCount: 3,
+      latestTimestamp: 200,
+      latestTitle: "latest",
+      latestText: "latest text",
+    },
+  ]);
+});
+
+test("aggregation returns only one SQL row per visible app and uses the partial index", async (t) => {
+  const { read, sqlite, setting, lastQuery } = setup(t);
+  const add = sqlite.prepare(
+    "INSERT INTO notifications (client_id, package_name, timestamp) VALUES (?, ?, ?)",
+  );
+  sqlite.exec("BEGIN");
+  for (let i = 0; i < 2000; i++) {
+    add.run(`record-${i}`, `app-${i % 20}`, i);
+  }
+  sqlite.exec("COMMIT");
+  setting("app-0", 0);
+  setting("app-1", 1);
+  const items = await read();
+  const query = lastQuery();
+  assert.equal(items.length, 19);
+  assert.ok(items.every((item) => item.totalCount === 100));
+  assert.equal(query.rowCount, 19);
+
+  const plan = sqlite
+    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+    .all(...query.params);
+  const details = plan.map((row) => String(row.detail));
+  assert.ok(
+    details.some(
+      (line) =>
+        line.includes("SCAN") &&
+        line.includes("idx_notifications_active_pkg_ts_id"),
+    ),
+    details.join("\n"),
+  );
+  assert.ok(
+    details.some(
+      (line) =>
+        line.includes("SEARCH candidate") &&
+        (line.includes("idx_notifications_active_pkg_ts_id") ||
+          line.includes("idx_notifications_pkg_ts")),
+    ),
+    details.join("\n"),
+  );
 });
