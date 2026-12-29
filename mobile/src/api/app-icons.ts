@@ -37,8 +37,10 @@ async function resolveIcon(pkg: string, local?: string) {
   if (!local || !access.canPublish) return null;
 
   const bytes = Uint8Array.from(atob(local), (c) => c.charCodeAt(0));
-  if (bytes.length > 262144) return null;
-  const upload: Upload = await (await request(pkg, "/upload")).json();
+  if (!bytes.length || bytes.length > 262144) return null;
+  const upload: Upload = await (
+    await request(pkg, `/upload?size=${bytes.length}`)
+  ).json();
   const response = await fetch(upload.uploadUrl, {
     method: "PUT",
     headers: { "Content-Type": "image/png" },

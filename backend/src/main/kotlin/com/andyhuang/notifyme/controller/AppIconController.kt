@@ -3,7 +3,6 @@ package com.andyhuang.notifyme.controller
 import com.andyhuang.notifyme.entity.AppIcon
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.repository.AppIconRepository
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus.*
@@ -36,23 +35,21 @@ class AppIconController(
     private val icons: AppIconRepository,
     private val storage: S3Client,
     private val signer: S3Presigner,
-    @Value("\${ICON_PUBLISHER_CLERK_ID:}") private val publisher: String,
 ) {
     private fun checkPackage(pkg: String) {
         if (pkg.length > 255 || !packagePattern.matches(pkg)) throw ResponseStatusException(BAD_REQUEST)
     }
 
-    private fun checkPublisher(pkg: String, user: User) {
+    private fun checkMissing(pkg: String) {
         checkPackage(pkg)
-        if (publisher.isBlank() || user.clerkUserId != publisher) throw ResponseStatusException(FORBIDDEN)
         if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
     }
 
     @GetMapping
-    fun lookup(@PathVariable pkg: String, @AuthenticationPrincipal user: User): IconAccess {
+    fun lookup(@PathVariable pkg: String): IconAccess {
         checkPackage(pkg)
         val icon = icons.findById(pkg).orElse(null)
-            ?: return IconAccess(canPublish = publisher.isNotBlank() && user.clerkUserId == publisher)
+            ?: return IconAccess(canPublish = true)
         val download = signer.presignGetObject { request ->
             request.signatureDuration(ttl).getObjectRequest { it.bucket(BUCKET).key(icon.objectKey) }
         }
@@ -60,12 +57,18 @@ class AppIconController(
     }
 
     @PostMapping("/upload")
-    fun prepare(@PathVariable pkg: String, @AuthenticationPrincipal user: User): IconUpload {
-        checkPublisher(pkg, user)
+    fun prepare(
+        @PathVariable pkg: String,
+        @RequestParam size: Long,
+        @AuthenticationPrincipal user: User,
+    ): IconUpload {
+        checkMissing(pkg)
+        if (size !in 1L..MAX_BYTES.toLong()) throw ResponseStatusException(BAD_REQUEST)
         val id = UUID.randomUUID()
         val upload = signer.presignPutObject { request ->
             request.signatureDuration(ttl).putObjectRequest {
-                it.bucket(BUCKET).key("pending-icons/$pkg/$id").contentType("image/png")
+                it.bucket(BUCKET).key("pending-icons/${user.id}/$pkg/$id")
+                    .contentType("image/png").contentLength(size)
             }
         }
         return IconUpload(id, upload.url().toString())
@@ -74,9 +77,10 @@ class AppIconController(
     @PostMapping("/upload/{id}")
     @ResponseStatus(NO_CONTENT)
     fun publish(@PathVariable pkg: String, @PathVariable id: UUID, @AuthenticationPrincipal user: User) {
-        checkPublisher(pkg, user)
-        val pending = "pending-icons/$pkg/$id"
+        checkPackage(pkg)
+        val pending = "pending-icons/${user.id}/$pkg/$id"
         try {
+            if (icons.existsById(pkg)) throw ResponseStatusException(CONFLICT)
             val bytes = storage.getObject { it.bucket(BUCKET).key(pending) }
                 .use { it.readNBytes(MAX_BYTES + 1) }
             val png = normalizeIcon(bytes)
@@ -89,6 +93,7 @@ class AppIconController(
                 // Another device may have published while this upload was in progress.
                 remove(key)
                 if (!icons.existsById(pkg)) throw e
+                throw ResponseStatusException(CONFLICT)
             }
         } finally {
             remove(pending)
