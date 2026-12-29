@@ -61,6 +61,9 @@ that can build, update, submit and deploy this project.
   If one exists, publish an OTA update to the production branch for that
   platform. Otherwise, start an EAS production build; iOS is automatically
   submitted to App Store Connect, and Android is not submitted to Play Store.
+  Native builds use `--no-wait`: Actions succeeds when Expo accepts the build
+  request (and schedules iOS auto-submit), not when compilation or submission
+  finishes. Check the build and submission results on the Expo dashboard.
 - Web: export with Expo's production environment, then deploy to EAS Hosting.
 
 Build and submission credentials stay in Expo; production environment variables
