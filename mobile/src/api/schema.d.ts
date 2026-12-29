@@ -4,16 +4,32 @@
  */
 
 export interface paths {
-  "/devices": {
+  "/app-settings/sync": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations["listDevices"];
-    put?: never;
+    get?: never;
+    put: operations["syncAppSettings"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/sync/notifications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["pull"];
+    put?: never;
+    post: operations["push"];
     delete?: never;
     options?: never;
     head?: never;
@@ -30,6 +46,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["registerDevice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/app-icons/{pkg}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["lookup"];
+    put?: never;
+    post: operations["upload"];
     delete?: never;
     options?: never;
     head?: never;
@@ -68,16 +100,32 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/sync/notifications": {
+  "/hello": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get: operations["syncPullNotifications"];
+    get: operations["hello"];
     put?: never;
-    post: operations["syncPushNotifications"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/devices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listDevices"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -100,42 +148,80 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/app-settings/sync": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put: operations["syncAppSettings"];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/hello": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations["hello"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AppSettingItem: {
+      packageName: string;
+      appName: string;
+      enabled: boolean;
+      /** Format: int64 */
+      updatedAt: number;
+      isSystemApp: boolean;
+    };
+    SyncAppSettingsRequest: {
+      settings: components["schemas"]["AppSettingItem"][];
+    };
+    SyncAppSettingsResponse: {
+      /** Format: int32 */
+      created: number;
+      /** Format: int32 */
+      updated: number;
+    };
+    SyncPushItem: {
+      id: string;
+      deviceId: string;
+      packageName: string;
+      appName: string;
+      title: string;
+      text: string;
+      /** Format: int64 */
+      timestamp: number;
+      /** Format: int64 */
+      updatedAt: number;
+      /** Format: int64 */
+      deletedAt?: number;
+    };
+    SyncPushRequest: {
+      items: components["schemas"]["SyncPushItem"][];
+    };
+    SyncPushResponse: {
+      results: components["schemas"]["SyncPushResultItem"][];
+    };
+    SyncPushResultItem: {
+      id: string;
+      accepted: boolean;
+      /** Format: int64 */
+      revision: number;
+    };
+    RegisterDeviceRequest: {
+      deviceId?: string;
+      deviceName?: string;
+      brand?: string;
+      model?: string;
+      osName?: string;
+      osVersion?: string;
+      appVersion?: string;
+      expoPushToken?: string;
+      platform?: string;
+    };
+    RegisterDeviceResponse: {
+      id?: string;
+      deviceId?: string;
+      deviceName?: string;
+      brand?: string;
+      model?: string;
+      osName?: string;
+      osVersion?: string;
+      appVersion?: string;
+      expoPushToken?: string;
+      platform?: string;
+      pushEnabled?: boolean;
+    };
+    UpdateDeviceRequest: {
+      pushEnabled?: boolean;
+    };
     DeviceResponse: {
       id?: string;
       deviceId?: string;
@@ -151,67 +237,15 @@ export interface components {
       createdAt?: string;
       updatedAt?: string;
     };
-    RegisterDeviceRequest: {
-      deviceId?: string;
-      deviceName?: string;
-      brand?: string;
-      model?: string;
-      osName?: string;
-      osVersion?: string;
-      appVersion?: string;
-      expoPushToken?: string;
-      platform?: string;
-    };
-    UpdateDeviceRequest: {
-      pushEnabled?: boolean;
-    };
-    NotificationResponse: {
-      id: string;
-      deviceId: string;
-      packageName: string;
-      appName: string;
-      title: string;
-      text: string;
-      timestamp: number;
-      createdAt: string;
-      updatedAt: string;
-      deletedAt?: string | null;
-      revision: number;
-    };
-    AppSummaryResponse: {
-      packageName: string;
-      appName: string;
-      totalCount: number;
-      latest: components["schemas"]["NotificationResponse"];
-    };
-    AppSummaryPageResponse: {
-      content?: components["schemas"]["AppSummaryResponse"][];
-      page?: number;
-      size?: number;
-      totalElements?: number;
-      totalPages?: number;
-    };
-    SyncPushItem: {
-      id: string;
-      deviceId: string;
-      packageName: string;
-      appName: string;
-      title: string;
-      text: string;
-      timestamp: number;
-      updatedAt: number;
-      deletedAt?: number | null;
-    };
-    SyncPushRequest: {
-      items: components["schemas"]["SyncPushItem"][];
-    };
-    SyncPushResultItem: {
-      id: string;
-      accepted: boolean;
-      revision: number;
-    };
-    SyncPushResponse: {
-      results: components["schemas"]["SyncPushResultItem"][];
+    SyncPullResponse: {
+      items: components["schemas"]["SyncRecord"][];
+      /** Format: int64 */
+      nextSince?: number;
+      /** Format: int64 */
+      nextBefore?: number;
+      hasMore: boolean;
+      /** Format: int64 */
+      serverRevision: number;
     };
     SyncRecord: {
       id: string;
@@ -220,44 +254,51 @@ export interface components {
       appName: string;
       title: string;
       text: string;
+      /** Format: int64 */
       timestamp: number;
+      /** Format: int64 */
       updatedAt: number;
-      deletedAt?: number | null;
+      /** Format: int64 */
+      deletedAt?: number;
+      /** Format: int64 */
       revision: number;
     };
-    SyncPullResponse: {
-      items: components["schemas"]["SyncRecord"][];
-      nextSince?: number | null;
-      nextBefore?: number | null;
-      hasMore: boolean;
-      serverRevision: number;
+    AppSummaryPageResponse: {
+      content: components["schemas"]["AppSummaryResponse"][];
+      /** Format: int32 */
+      page: number;
+      /** Format: int32 */
+      size: number;
+      /** Format: int64 */
+      totalElements: number;
+      /** Format: int32 */
+      totalPages: number;
     };
-    AppSettingItem: {
+    AppSummaryResponse: {
       packageName: string;
       appName: string;
-      enabled: boolean;
-      isSystemApp: boolean;
-      updatedAt: number;
+      /** Format: int64 */
+      totalCount: number;
+      latest: components["schemas"]["NotificationResponse"];
     };
-    SyncAppSettingsRequest: {
-      settings: components["schemas"]["AppSettingItem"][];
+    NotificationResponse: {
+      id: string;
+      deviceId: string;
+      packageName: string;
+      appName: string;
+      title: string;
+      text: string;
+      /** Format: int64 */
+      timestamp: number;
+      createdAt: string;
+      updatedAt: string;
+      deletedAt?: string;
+      /** Format: int64 */
+      revision: number;
     };
-    SyncAppSettingsResponse: {
-      created?: number;
-      updated?: number;
-    };
-    RegisterDeviceResponse: {
-      id?: string;
-      deviceId?: string;
-      deviceName?: string;
-      brand?: string;
-      model?: string;
-      osName?: string;
-      osVersion?: string;
-      appVersion?: string;
-      expoPushToken?: string;
-      platform?: string;
-      pushEnabled?: boolean;
+    IconAccess: {
+      downloadUrl?: string;
+      canPublish: boolean;
     };
   };
   responses: never;
@@ -268,9 +309,37 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  listDevices: {
+  syncAppSettings: {
     parameters: {
       query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SyncAppSettingsRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": components["schemas"]["SyncAppSettingsResponse"];
+        };
+      };
+    };
+  };
+  pull: {
+    parameters: {
+      query?: {
+        since?: number;
+        before?: number;
+        limit?: number;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -283,7 +352,31 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "*/*": components["schemas"]["DeviceResponse"][];
+          "*/*": components["schemas"]["SyncPullResponse"];
+        };
+      };
+    };
+  };
+  push: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SyncPushRequest"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": components["schemas"]["SyncPushResponse"];
         };
       };
     };
@@ -312,21 +405,68 @@ export interface operations {
       };
     };
   };
-  deleteDevice: {
+  lookup: {
     parameters: {
       query?: never;
       header?: never;
-      path: { id: string };
+      path: {
+        pkg: string;
+      };
       cookie?: never;
     };
     requestBody?: never;
     responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": components["schemas"]["IconAccess"];
+        };
+      };
+    };
+  };
+  upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pkg: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "image/png": string;
+      };
+    };
+    responses: {
+      /** @description No Content */
       204: {
-        headers: { [name: string]: unknown };
+        headers: {
+          [name: string]: unknown;
+        };
         content?: never;
       };
-      404: {
-        headers: { [name: string]: unknown };
+    };
+  };
+  deleteDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
         content?: never;
       };
     };
@@ -380,13 +520,9 @@ export interface operations {
       };
     };
   };
-  syncPullNotifications: {
+  hello: {
     parameters: {
-      query?: {
-        since?: number;
-        before?: number;
-        limit?: number;
-      };
+      query?: never;
       header?: never;
       path?: never;
       cookie?: never;
@@ -399,23 +535,21 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "*/*": components["schemas"]["SyncPullResponse"];
+          "*/*": {
+            [key: string]: string;
+          };
         };
       };
     };
   };
-  syncPushNotifications: {
+  listDevices: {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SyncPushRequest"];
-      };
-    };
+    requestBody?: never;
     responses: {
       /** @description OK */
       200: {
@@ -423,7 +557,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "*/*": components["schemas"]["SyncPushResponse"];
+          "*/*": components["schemas"]["DeviceResponse"][];
         };
       };
     };
@@ -444,52 +578,6 @@ export interface operations {
         };
         content: {
           "*/*": components["schemas"]["AppSettingItem"][];
-        };
-      };
-    };
-  };
-  syncAppSettings: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["SyncAppSettingsRequest"];
-      };
-    };
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "*/*": components["schemas"]["SyncAppSettingsResponse"];
-        };
-      };
-    };
-  };
-  hello: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "*/*": {
-            [key: string]: string;
-          };
         };
       };
     };

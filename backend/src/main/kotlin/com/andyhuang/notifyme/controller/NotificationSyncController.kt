@@ -10,6 +10,7 @@ import com.andyhuang.notifyme.repository.NotificationRepository
 import com.andyhuang.notifyme.service.ExpoPushMessage
 import com.andyhuang.notifyme.service.ExpoPushService
 import com.andyhuang.notifyme.service.NotificationRevisionService
+import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.ResponseEntity
@@ -29,6 +30,9 @@ import java.util.UUID
  * `deletedAt` non-null marks a soft delete — the row is retained server-side
  * so that other devices learn about the deletion on their next pull.
  */
+@Schema(requiredProperties = [
+    "id", "deviceId", "packageName", "appName", "title", "text", "timestamp", "updatedAt",
+])
 data class SyncPushItem(
     val id: String,
     val deviceId: String,
@@ -41,6 +45,7 @@ data class SyncPushItem(
     val deletedAt: Long? = null,
 )
 
+@Schema(requiredProperties = ["items"])
 data class SyncPushRequest(
     val items: List<SyncPushItem>,
 )
@@ -52,16 +57,21 @@ data class SyncPushRequest(
  * `accepted=false` means the server kept its newer copy (LWW); the client
  * should accept the server version on its next pull.
  */
+@Schema(requiredProperties = ["id", "accepted", "revision"])
 data class SyncPushResultItem(
     val id: String,
     val accepted: Boolean,
     val revision: Long,
 )
 
+@Schema(requiredProperties = ["results"])
 data class SyncPushResponse(
     val results: List<SyncPushResultItem>,
 )
 
+@Schema(requiredProperties = [
+    "id", "deviceId", "packageName", "appName", "title", "text", "timestamp", "updatedAt", "revision",
+])
 data class SyncRecord(
     val id: String,
     val deviceId: String,
@@ -83,6 +93,7 @@ data class SyncRecord(
  * `serverRevision` is the current head — clients can use this as their
  * `lastSyncRevision` once they've drained the entire stream.
  */
+@Schema(requiredProperties = ["items", "hasMore", "serverRevision"])
 data class SyncPullResponse(
     val items: List<SyncRecord>,
     val nextSince: Long?,
