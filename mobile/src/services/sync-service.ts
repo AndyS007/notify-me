@@ -11,6 +11,10 @@ import type { SyncRecord } from "@api/backend";
 import { db } from "@db";
 import { notifications } from "@db/schema";
 import {
+  acknowledgeNotificationPush,
+  applyPulledNotificationUpdate,
+} from "@db/notifications";
+import {
   SYNC_KEYS,
   getSyncStateNumber,
   getSyncStateValue,
@@ -93,20 +97,16 @@ async function runPushSync(): Promise<{
       for (const n of chunk) {
         const r = resultByClientId.get(n.clientId);
         if (!r) continue;
+        await acknowledgeNotificationPush(
+          db,
+          n.id,
+          n.updatedAt,
+          r.revision,
+          r.accepted,
+        );
         if (r.accepted) {
-          await db
-            .update(notifications)
-            .set({ synced: 1, serverRevision: r.revision })
-            .where(eq(notifications.id, n.id));
           pushed++;
         } else {
-          // Server has a newer version; record its revision but keep our
-          // pending flag so a future edit re-pushes. The next pull will
-          // overwrite our local copy with the server's.
-          await db
-            .update(notifications)
-            .set({ serverRevision: r.revision })
-            .where(eq(notifications.id, n.id));
           rejected++;
         }
       }
@@ -259,22 +259,17 @@ async function ingestRecords(records: SyncRecord[]): Promise<number> {
     if (local) {
       // LWW: skip if our copy is newer (or equal — server already saw it).
       if (item.updatedAt <= local.updatedAt) continue;
-      await db
-        .update(notifications)
-        .set({
-          deviceId: item.deviceId,
-          packageName: item.packageName,
-          appName: item.appName,
-          title: item.title,
-          text: item.text,
-          timestamp: item.timestamp,
-          updatedAt: item.updatedAt,
-          deletedAt: item.deletedAt ?? null,
-          serverRevision: item.revision,
-          synced: 1,
-        })
-        .where(eq(notifications.id, local.id));
-      touched++;
+      touched += await applyPulledNotificationUpdate(db, local.id, {
+        deviceId: item.deviceId,
+        packageName: item.packageName,
+        appName: item.appName,
+        title: item.title,
+        text: item.text,
+        timestamp: item.timestamp,
+        updatedAt: item.updatedAt,
+        deletedAt: item.deletedAt ?? null,
+        serverRevision: item.revision,
+      });
     } else {
       await db.insert(notifications).values({
         clientId: item.id,
