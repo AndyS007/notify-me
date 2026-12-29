@@ -29,7 +29,7 @@ function AppSettingsRow({
   onToggle: (pkg: string, appName: string, value: boolean) => Promise<void>;
 }) {
   const { theme } = useUnistyles();
-  const icon = useAppIcon(item.packageName);
+  const icon = useAppIcon(item.packageName, item.enabled);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const handleToggle = async (value: boolean) => {

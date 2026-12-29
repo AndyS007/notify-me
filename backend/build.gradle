@@ -20,6 +20,7 @@ repositories {
 }
 
 dependencies {
+    implementation 'software.amazon.awssdk:s3:2.31.68'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
