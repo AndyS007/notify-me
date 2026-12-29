@@ -1,4 +1,5 @@
 import { Mutex } from "async-mutex";
+import { createFocusSync } from "@utils/focus-sync";
 import { eq, inArray } from "drizzle-orm";
 import {
   getLocalDeviceId,
@@ -28,6 +29,16 @@ const PULL_MAX_PAGES = 50;
 const pushMutex = new Mutex();
 const pullMutex = new Mutex();
 
+// Only navigation-triggered syncs have a cooldown. Explicit refresh, push
+// reception and local notification writes still use the normal sync paths.
+const FOCUS_SYNC_INTERVAL_MS = 5000;
+const push = createFocusSync(runPushSync, FOCUS_SYNC_INTERVAL_MS);
+const pull = createFocusSync(runPullSync, FOCUS_SYNC_INTERVAL_MS);
+export const pushSync = push.run;
+export const pullSync = pull.run;
+export const pushSyncOnFocus = push.onFocus;
+export const pullSyncOnFocus = pull.onFocus;
+
 /**
  * Push every locally-modified row to the server.
  *
@@ -37,7 +48,7 @@ const pullMutex = new Mutex();
  *  - leave it pending if the server kept its own newer copy (`accepted=false`),
  *    which the next pull will hand us as the canonical version.
  */
-export async function pushSync(): Promise<{
+async function runPushSync(): Promise<{
   pushed: number;
   rejected: number;
 }> {
@@ -77,9 +88,7 @@ export async function pushSync(): Promise<{
         })),
       });
 
-      const resultByClientId = new Map(
-        resp.results.map((r) => [r.id, r]),
-      );
+      const resultByClientId = new Map(resp.results.map((r) => [r.id, r]));
 
       for (const n of chunk) {
         const r = resultByClientId.get(n.clientId);
@@ -119,7 +128,7 @@ export async function pushSync(): Promise<{
  *     by asking for items with `revision > lastSyncRevision`. The cursor
  *     advances monotonically and stops when a page returns nothing new.
  */
-export async function pullSync(): Promise<{ ingested: number }> {
+async function runPullSync(): Promise<{ ingested: number }> {
   return pullMutex.runExclusive(async () => {
     let ingested = 0;
 
@@ -242,9 +251,7 @@ async function ingestRecords(records: SyncRecord[]): Promise<number> {
     })
     .from(notifications)
     .where(inArray(notifications.clientId, ids));
-  const existingByClientId = new Map(
-    existing.map((r) => [r.clientId, r]),
-  );
+  const existingByClientId = new Map(existing.map((r) => [r.clientId, r]));
 
   let touched = 0;
   for (const item of records) {
@@ -288,5 +295,3 @@ async function ingestRecords(records: SyncRecord[]): Promise<number> {
   }
   return touched;
 }
-
-

@@ -1,6 +1,11 @@
 import { db } from "@db";
-import { queryAppSummaries, type AppSummary } from "@db/app-summaries";
-import { useCallback, useEffect, useState } from "react";
+import {
+  queryAppSummaries,
+  reuseUnchangedAppSummaries,
+  type AppSummary,
+} from "@db/app-summaries";
+import { reportError } from "@utils/error-reporter";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 export type { AppSummary } from "@db/app-summaries";
 
@@ -19,26 +24,27 @@ const DEFAULT_PAGE_SIZE = 30;
  */
 export function useAppSummaries(pageSize: number = DEFAULT_PAGE_SIZE) {
   const [allSummaries, setAllSummaries] = useState<AppSummary[]>([]);
-  const [items, setItems] = useState<AppSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(0);
 
-  const load = useCallback(async () => {
-    const summaries = await queryAppSummaries(db);
-    setAllSummaries(summaries);
-    setLoading(false);
+  // Initial load has its own state; subsequent reads are silent and preserve
+  // the current page. The manual pull-to-refresh indicator is owned by the
+  // sync hook, not by SQLite reads.
+  const refresh = useCallback(async () => {
+    try {
+      const summaries = await queryAppSummaries(db);
+      setAllSummaries((previous) =>
+        reuseUnchangedAppSummaries(previous, summaries),
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // Slice into the visible page whenever the underlying list or page changes.
-  useEffect(() => {
-    setItems(allSummaries.slice(0, (page + 1) * pageSize));
-  }, [allSummaries, page, pageSize]);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    await load();
-    setPage(0);
-  }, [load]);
+  const items = useMemo(
+    () => allSummaries.slice(0, (page + 1) * pageSize),
+    [allSummaries, page, pageSize],
+  );
 
   const loadMore = useCallback(() => {
     setPage((p) => {
@@ -49,8 +55,8 @@ export function useAppSummaries(pageSize: number = DEFAULT_PAGE_SIZE) {
   }, [allSummaries.length, pageSize]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    refresh().catch(reportError);
+  }, [refresh]);
 
   const hasMore = items.length < allSummaries.length;
 

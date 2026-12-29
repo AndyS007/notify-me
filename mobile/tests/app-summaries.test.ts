@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
-import { queryAppSummaries } from "../src/db/app-summaries";
+import {
+  queryAppSummaries,
+  reuseUnchangedAppSummaries,
+} from "../src/db/app-summaries";
 import type { Db } from "../src/db";
 
 function setup(t: TestContext) {
@@ -21,9 +24,17 @@ function setup(t: TestContext) {
 
   // Same SQLite-proxy row mapping as the web adapter. Execute the actual
   // production Drizzle query against a database created by app migrations.
+  let lastQuery:
+    | { sql: string; params: SQLInputValue[]; rowCount: number }
+    | undefined;
   const proxy = drizzle(async (sql, params, method) => {
     assert.equal(method, "all");
     const rows = sqlite.prepare(sql).all(...(params as SQLInputValue[]));
+    lastQuery = {
+      sql,
+      params: params as SQLInputValue[],
+      rowCount: rows.length,
+    };
     return { rows: rows.map((row) => Object.values(row)) };
   });
   const read = () => queryAppSummaries(proxy as unknown as Pick<Db, "select">);
@@ -55,7 +66,16 @@ function setup(t: TestContext) {
       )
       .run(packageName, enabled);
   };
-  return { read, insert, setting };
+  return {
+    read,
+    insert,
+    setting,
+    sqlite,
+    lastQuery: () => {
+      assert.ok(lastQuery);
+      return lastQuery;
+    },
+  };
 }
 
 test("shows captured and synced notifications before app settings exist", async (t) => {
@@ -105,4 +125,132 @@ test("reads updated app settings without changing existing notification rows", a
   assert.equal((await read()).length, 0);
   setting("com.toggle", 1);
   assert.equal((await read()).length, 1);
+});
+
+test("a silent database refresh retains the same list when nothing changes", async (t) => {
+  const { read, insert } = setup(t);
+  insert("com.chat", 100, "message");
+  const previous = await read();
+  const next = await read();
+  assert.notEqual(previous, next);
+  assert.equal(reuseUnchangedAppSummaries(previous, next), previous);
+});
+
+test("a silent refresh exposes new notifications and app setting changes", async (t) => {
+  const { read, insert, setting } = setup(t);
+  insert("com.chat", 100, "message");
+  const previous = await read();
+  insert("com.chat", 200, "new message");
+  const updated = await read();
+  assert.equal(reuseUnchangedAppSummaries(previous, updated), updated);
+  assert.equal(updated[0].totalCount, 2);
+  assert.equal(updated[0].latestTitle, "new message");
+  setting("com.chat", 0);
+  const hidden = await read();
+  assert.equal(reuseUnchangedAppSummaries(updated, hidden), hidden);
+  assert.deepEqual(hidden, []);
+});
+
+test("changes to each displayed summary field or ordering produce a new list", async (t) => {
+  const { read, insert } = setup(t);
+  insert("com.chat", 100, "message");
+  insert("com.other", 200, "other");
+  const previous = await read();
+  const changes = [
+    { packageName: "com.new" },
+    { appName: "New name" },
+    { icon: "icon" },
+    { totalCount: 2 },
+    { latestTimestamp: 300 },
+    { latestTitle: "new title" },
+    { latestText: "new text" },
+  ];
+  for (const change of changes) {
+    const next = [{ ...previous[0], ...change }, previous[1]];
+    assert.equal(reuseUnchangedAppSummaries(previous, next), next);
+  }
+  const reordered = [...previous].reverse();
+  assert.equal(reuseUnchangedAppSummaries(previous, reordered), reordered);
+});
+
+test("latest live record provides all summary fields and resolves timestamp ties by id", async (t) => {
+  const { read, sqlite, insert } = setup(t);
+  const add = sqlite.prepare(
+    `INSERT INTO notifications
+       (client_id, package_name, app_name, icon, timestamp, title, text)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  );
+  add.run("older", "com.chat", "Old name", "old-icon", 100, "old", "text");
+  add.run(
+    "tie-1",
+    "com.chat",
+    "First",
+    "first-icon",
+    200,
+    "first",
+    "first text",
+  );
+  add.run(
+    "tie-2",
+    "com.chat",
+    "Newest",
+    "new-icon",
+    200,
+    "latest",
+    "latest text",
+  );
+  insert("com.chat", 300, "deleted", 400);
+
+  assert.deepEqual(await read(), [
+    {
+      packageName: "com.chat",
+      appName: "Newest",
+      icon: "new-icon",
+      totalCount: 3,
+      latestTimestamp: 200,
+      latestTitle: "latest",
+      latestText: "latest text",
+    },
+  ]);
+});
+
+test("aggregation returns only one SQL row per visible app and uses the partial index", async (t) => {
+  const { read, sqlite, setting, lastQuery } = setup(t);
+  const add = sqlite.prepare(
+    "INSERT INTO notifications (client_id, package_name, timestamp) VALUES (?, ?, ?)",
+  );
+  sqlite.exec("BEGIN");
+  for (let i = 0; i < 2000; i++) {
+    add.run(`record-${i}`, `app-${i % 20}`, i);
+  }
+  sqlite.exec("COMMIT");
+  setting("app-0", 0);
+  setting("app-1", 1);
+  const items = await read();
+  const query = lastQuery();
+  assert.equal(items.length, 19);
+  assert.ok(items.every((item) => item.totalCount === 100));
+  assert.equal(query.rowCount, 19);
+
+  const plan = sqlite
+    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+    .all(...query.params);
+  const details = plan.map((row) => String(row.detail));
+  assert.ok(
+    details.some(
+      (line) =>
+        line.includes("SCAN") &&
+        line.includes("idx_notifications_active_pkg_ts_id"),
+    ),
+    details.join("\n"),
+  );
+  assert.ok(
+    details.some(
+      (line) =>
+        line.includes("SEARCH candidate") &&
+        (line.includes("idx_notifications_active_pkg_ts_id") ||
+          line.includes("idx_notifications_pkg_ts")),
+    ),
+    details.join("\n"),
+  );
 });
