@@ -15,6 +15,9 @@ import {
   writeCapturePaused,
   writeAppEnabled,
   writeDiscoveredApps,
+  queryPendingAppSettings,
+  acknowledgeAppSetting,
+  mergeRemoteAppSetting,
   SMS_PACKAGE_NAME,
   SMS_APP_NAME,
   type AppSettingRow,
@@ -39,7 +42,7 @@ function setup(t: TestContext) {
     assert.equal(method, "all");
     const rows = sqlite.prepare(sql).all(...(params as SQLInputValue[]));
     return { rows: rows.map((row) => Object.values(row)) };
-  }) as unknown as Pick<Db, "select" | "insert">;
+  }) as unknown as Pick<Db, "select" | "insert" | "update">;
   const save = (
     packageName: string,
     appName: string,
@@ -59,6 +62,11 @@ function setup(t: TestContext) {
     sqlite,
     save,
     read: () => queryAppSettings(proxy),
+    pending: () => queryPendingAppSettings(proxy),
+    acknowledge: (setting: Parameters<typeof acknowledgeAppSetting>[1]) =>
+      acknowledgeAppSetting(proxy, setting),
+    merge: (setting: Parameters<typeof mergeRemoteAppSetting>[1]) =>
+      mergeRemoteAppSetting(proxy, setting),
     captures: (pkg: string) => queryIsAppEnabled(proxy, pkg),
     canCapture: (pkg: string) => queryCanCaptureNotification(proxy, pkg),
     isPaused: () => queryCapturePaused(proxy),
@@ -272,4 +280,74 @@ test("global pause blocks notification and SMS capture without changing per-app 
   assert.equal(await canCapture(SMS_PACKAGE_NAME), true);
   assert.equal(await canCapture("com.example.off"), false);
   assert.equal(await canCapture("com.unknown"), false);
+});
+
+test("only explicit changes are pending, including disabled preferences", async (t) => {
+  const { discover, toggle, pending, acknowledge } = setup(t);
+  const apps = [
+    { packageName: "com.chat", appName: "Chat", isSystemApp: false },
+    { packageName: "com.system", appName: "System", isSystemApp: true },
+    { packageName: "com.other", appName: "Other", isSystemApp: false },
+  ];
+  await discover(apps);
+  assert.deepEqual(await pending(), []);
+
+  await toggle("com.chat", "Chat", true);
+  await toggle("com.system", "System", true);
+  await toggle("com.system", "System", false);
+  await discover(apps);
+  const changes = await pending();
+  assert.deepEqual(
+    changes.map(({ packageName, enabled }) => [packageName, enabled]),
+    [
+      ["com.chat", true],
+      ["com.system", false],
+    ],
+  );
+  assert.equal(changes[1].isSystemApp, true);
+  for (const change of changes) await acknowledge(change);
+  assert.deepEqual(await pending(), []);
+  await discover(apps);
+  assert.deepEqual(await pending(), []);
+});
+
+test("remote preferences beat discovery timestamps but never newer local edits", async (t) => {
+  const { discover, toggle, pending, merge, captures } = setup(t);
+  await discover([
+    { packageName: "com.chat", appName: "Chat", isSystemApp: false },
+  ]);
+  const remote = {
+    packageName: "com.chat",
+    appName: "Chat",
+    enabled: true,
+    isSystemApp: false,
+    updatedAt: 10,
+  };
+  await merge(remote);
+  assert.equal(await captures("com.chat"), true);
+  assert.deepEqual(await pending(), []);
+
+  await toggle("com.chat", "Chat", false);
+  const [local] = await pending();
+  await merge(remote);
+  assert.equal(await captures("com.chat"), false);
+  assert.deepEqual(await pending(), [local]);
+
+  await merge({ ...remote, updatedAt: local.updatedAt + 1 });
+  assert.equal(await captures("com.chat"), true);
+  assert.deepEqual(await pending(), []);
+});
+
+test("an old upload acknowledgement preserves a toggle made during the request", async (t) => {
+  const { toggle, pending, acknowledge, captures } = setup(t);
+  await toggle("com.chat", "Chat", true);
+  const [upload] = await pending();
+  await toggle("com.chat", "Chat", false);
+  await acknowledge(upload);
+  const [newer] = await pending();
+  assert.ok(newer.updatedAt > upload.updatedAt);
+  assert.equal(newer.enabled, false);
+  assert.equal(await captures("com.chat"), false);
+  await acknowledge(newer);
+  assert.deepEqual(await pending(), []);
 });

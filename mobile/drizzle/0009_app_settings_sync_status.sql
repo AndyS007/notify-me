@@ -1,0 +1,1 @@
+ALTER TABLE `app_settings` ADD `sync_status` text DEFAULT 'local' NOT NULL;

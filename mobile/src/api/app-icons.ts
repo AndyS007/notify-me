@@ -1,54 +1,52 @@
 import { ApiError, client } from "./client";
+import { createSharedIconResolver } from "./app-icon-resolver";
 
-const pending = new Map<string, Promise<string | null>>();
-const cache = new Map<string, string>();
-const retryAfter = new Map<string, number>();
+const MAX_ICON_BYTES = 256 * 1024;
 
-async function resolveIcon(pkg: string, local?: string) {
-  const params = { path: { pkg } };
-  const { data: access } = await client.GET("/app-icons/{pkg}", { params });
-  if (!access) return null;
-  if (access.downloadUrl) {
-    if (local) return local;
-    const download = await fetch(access.downloadUrl);
-    if (!download.ok) return null;
-    const bytes = new Uint8Array(await download.arrayBuffer());
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary);
-  }
-  if (!local || !access.canPublish) return null;
+function iconParams(pkg: string) {
+  return { path: { pkg } };
+}
 
-  const bytes = Uint8Array.from(atob(local), (c) => c.charCodeAt(0));
-  if (!bytes.length || bytes.length > 262144) return null;
+async function getIconAccess(pkg: string) {
+  const { data } = await client.GET("/app-icons/{pkg}", {
+    params: iconParams(pkg),
+  });
+  return data;
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+async function downloadIcon(url: string): Promise<string | null> {
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  return encodeBase64(new Uint8Array(await response.arrayBuffer()));
+}
+
+async function publishIcon(pkg: string, icon: string): Promise<boolean> {
+  const bytes = Uint8Array.from(atob(icon), (char) => char.charCodeAt(0));
+  if (bytes.length === 0 || bytes.length > MAX_ICON_BYTES) return false;
+
   try {
     await client.POST("/app-icons/{pkg}", {
-      params,
+      params: iconParams(pkg),
       headers: { "Content-Type": "image/png" },
-      body: local,
-      // The native icon is base64. Send raw bytes, never JSON.
+      body: icon,
+      // The generated schema represents the PNG as a string; send raw bytes.
       bodySerializer: () => bytes.buffer,
     });
   } catch (error) {
-    // A concurrent upload already populated the shared catalog.
+    // Another device may have published this package concurrently.
     if (!(error instanceof ApiError && error.status === 409)) throw error;
   }
-  return local;
+  return true;
 }
 
-export function sharedIcon(pkg: string, local?: string) {
-  if (cache.has(pkg)) return Promise.resolve(cache.get(pkg)!);
-  if ((retryAfter.get(pkg) ?? 0) > Date.now()) return Promise.resolve(null);
-  const active = pending.get(pkg);
-  if (active) return active;
-  const task = resolveIcon(pkg, local)
-    .catch(() => null) // Offline, missing storage or an older backend.
-    .then((result) => {
-      if (result) cache.set(pkg, result);
-      else retryAfter.set(pkg, Date.now() + 60000);
-      return result;
-    })
-    .finally(() => pending.delete(pkg));
-  pending.set(pkg, task);
-  return task;
-}
+export const sharedIcon = createSharedIconResolver({
+  getAccess: getIconAccess,
+  download: downloadIcon,
+  publish: publishIcon,
+});

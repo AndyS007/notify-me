@@ -63,6 +63,10 @@ export const appSettings = sqliteTable(
     enabled: int("enabled").notNull().default(0),
     isSystemApp: int("is_system_app").notNull().default(0),
     updatedAt: int("updated_at").notNull().default(0),
+    // Discovery is local-only. Only explicit preferences become pending.
+    syncStatus: text("sync_status", { enum: ["local", "pending", "synced"] })
+      .notNull()
+      .default("local"),
   },
   (table) => [
     uniqueIndex("idx_app_settings_pkg").on(table.packageName),

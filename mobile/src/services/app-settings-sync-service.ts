@@ -1,74 +1,38 @@
-import { eq } from "drizzle-orm";
+import { Mutex } from "async-mutex";
+import { getClerkInstance } from "@clerk/expo";
 import { db } from "@db";
-import { appSettings } from "@db/schema";
 import {
-  pushAppSettingsApi,
-  pullAppSettingsApi,
-  type AppSettingItem,
-} from "@api/app-settings";
+  acknowledgeAppSetting,
+  mergeRemoteAppSetting,
+  queryPendingAppSettings,
+} from "@db/app-settings";
+import { pushAppSettingsApi, pullAppSettingsApi } from "@api/app-settings";
 
-export async function pushAppSettings(): Promise<{
-  created: number;
-  updated: number;
-}> {
-  const rows = await db.select().from(appSettings);
-  if (rows.length === 0) return { created: 0, updated: 0 };
+const syncMutex = new Mutex();
 
-  const items: AppSettingItem[] = rows.map((r) => ({
-    packageName: r.packageName,
-    appName: r.appName,
-    enabled: r.enabled === 1,
-    isSystemApp: r.isSystemApp === 1,
-    updatedAt: r.updatedAt,
-  }));
-
-  const result = await pushAppSettingsApi(items);
-  return { created: result.created ?? 0, updated: result.updated ?? 0 };
+// Sign-out clears SQLite under the same lock so an old pull cannot restore
+// the previous account's settings after the clear.
+export function withAppSettingsSyncLock<T>(work: () => Promise<T>) {
+  return syncMutex.runExclusive(work);
 }
 
-export async function pullAppSettings(): Promise<{ merged: number }> {
-  const remote = await pullAppSettingsApi();
-  if (remote.length === 0) return { merged: 0 };
-
-  let merged = 0;
-
-  for (const item of remote) {
-    const existing = await db
-      .select()
-      .from(appSettings)
-      .where(eq(appSettings.packageName, item.packageName))
-      .limit(1);
-
-    if (existing.length === 0) {
-      await db.insert(appSettings).values({
-        packageName: item.packageName,
-        appName: item.appName,
-        enabled: item.enabled ? 1 : 0,
-        isSystemApp: item.isSystemApp ? 1 : 0,
-        updatedAt: item.updatedAt,
-      });
-      merged++;
-    } else {
-      const local = existing[0];
-      if (item.updatedAt > local.updatedAt) {
-        await db
-          .update(appSettings)
-          .set({
-            appName: item.appName,
-            enabled: item.enabled ? 1 : 0,
-            isSystemApp: item.isSystemApp ? 1 : 0,
-            updatedAt: item.updatedAt,
-          })
-          .where(eq(appSettings.packageName, item.packageName));
-        merged++;
+/** Push explicit edits, then merge the account's latest preferences. */
+export async function syncAppSettings(): Promise<void> {
+  const sessionId = getClerkInstance().session?.id;
+  if (!sessionId) return;
+  await withAppSettingsSyncLock(async () => {
+    if (getClerkInstance().session?.id !== sessionId) return;
+    const pending = await queryPendingAppSettings(db);
+    if (pending.length > 0) {
+      await pushAppSettingsApi(pending);
+      for (const setting of pending) {
+        await acknowledgeAppSetting(db, setting);
       }
     }
-  }
 
-  return { merged };
-}
-
-export async function syncAppSettings(): Promise<void> {
-  await pushAppSettings();
-  await pullAppSettings();
+    const remote = await pullAppSettingsApi();
+    for (const setting of remote) {
+      await mergeRemoteAppSetting(db, setting);
+    }
+  });
 }

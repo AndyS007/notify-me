@@ -1,4 +1,6 @@
 import { db } from "@db";
+import { reportError } from "@utils/error-reporter";
+import { syncAppSettings } from "./app-settings-sync-service";
 import {
   queryAppSettings,
   queryCanCaptureNotification,
@@ -31,4 +33,6 @@ export async function setAppEnabled(
   enabled: boolean,
 ): Promise<void> {
   await writeAppEnabled(db, packageName, appName, enabled);
+  // Keep the switch local-first. Offline edits stay pending for the next sync.
+  void syncAppSettings().catch(reportError);
 }

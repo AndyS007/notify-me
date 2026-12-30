@@ -3,6 +3,7 @@ import { Alert } from "@components/Alert";
 import { db } from "@db";
 import { appSettings, notifications, syncState } from "@db/schema";
 import { useCallback } from "react";
+import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
 
 export function useSignOutConfirm() {
   const { signOut } = useAuth();
@@ -21,8 +22,10 @@ export function useSignOutConfirm() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
-          await cleanDb();
-          await signOut();
+          await withAppSettingsSyncLock(async () => {
+            await cleanDb();
+            await signOut();
+          });
         },
       },
     ]);
