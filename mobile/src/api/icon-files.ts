@@ -12,8 +12,8 @@ export async function download(url: string, pkg: string) {
   try {
     await File.downloadFileAsync(url, temp, { idempotent: true });
     if (!temp.size) return null;
-    if (file.exists) file.delete();
-    temp.move(file);
+    // Expo moves asynchronously. Only expose the URI once the PNG is readable.
+    await temp.move(file, { overwrite: true });
     return file.uri;
   } finally {
     if (temp.uri !== file.uri && temp.exists) temp.delete();
