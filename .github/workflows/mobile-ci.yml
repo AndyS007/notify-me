@@ -56,13 +56,22 @@ jobs:
           fingerprint=$(eas fingerprint:generate --platform "$PLATFORM" --build-profile production --json \
             | jq -er '.hash | select(type == "string" and test("^[a-f0-9]{40}$"))')
 
+          # Check the latest successful production build, not any historical match.
+          # A fingerprint can return to a previous value (e.g. a reverted config).
           builds=$(eas build:list --platform "$PLATFORM" --build-profile production \
-            --channel production --status finished --fingerprint-hash "$fingerprint" \
-            --runtime-version "$fingerprint" --limit 1 --json --non-interactive)
-          build_id=$(jq -r 'if type == "array" then .[0].id // empty else error("Unexpected EAS build list") end' <<< "$builds")
+            --channel production --status finished --limit 1 --json --non-interactive)
+          latest=$(jq -ce 'if type == "array" then .[0] // {} else error("Unexpected EAS build list") end' <<< "$builds")
+          build_id=$(jq -r '.id // empty' <<< "$latest")
+          build_fingerprint=$(jq -r '.fingerprint.hash // empty' <<< "$latest")
+          build_runtime=$(jq -r '.runtime.version // empty' <<< "$latest")
 
-          if [[ -n "$build_id" ]]; then
-            echo "Compatible production build: $build_id"
+          echo "Current fingerprint: $fingerprint"
+          echo "Latest finished production build: ${build_id:-none}"
+          echo "Build fingerprint: ${build_fingerprint:-none}"
+          echo "Build runtime: ${build_runtime:-none}"
+
+          if [[ -n "$build_id" && "$build_fingerprint" == "$fingerprint" && "$build_runtime" == "$fingerprint" ]]; then
+            echo "Latest production build is compatible: $build_id"
             eas update --branch production --platform "$PLATFORM" --environment production \
               --message "$(git log -1 --format=%s)" --non-interactive
           elif [[ "$PLATFORM" == ios ]]; then
