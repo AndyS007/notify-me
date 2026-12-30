@@ -1,3 +1,4 @@
+import { clearWebIcons } from "@api/icon-files";
 import { useAuth } from "@clerk/expo";
 import { Alert } from "@components/Alert";
 import { db } from "@db";
@@ -13,6 +14,7 @@ export function useSignOutConfirm() {
       db.delete(notifications),
       db.delete(appSettings),
       db.delete(sharedIcons),
+      clearWebIcons(),
       db.delete(syncState),
     ]);
   }, []);

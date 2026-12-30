@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@db";
 import { sharedIcons } from "@db/schema";
-import { available, download, readPng } from "./icon-files";
+import { restore, download, readPng } from "./icon-files";
 import { ApiError, client } from "./client";
 import { createSharedIconResolver } from "./app-icon-resolver";
 
@@ -39,7 +39,7 @@ async function publishIcon(pkg: string, icon: string): Promise<boolean> {
 
 export const sharedIcon = createSharedIconResolver({
   getAccess: getIconAccess,
-  available,
+  restore,
   download,
   async read(packageName) {
     const [row] = await db

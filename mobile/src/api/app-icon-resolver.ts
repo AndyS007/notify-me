@@ -3,12 +3,17 @@ import type { components } from "./schema";
 type IconAccess = components["schemas"]["IconAccess"];
 export type CachedIcon = { uri: string | null; expiresAt: number | null };
 
+type Icon = string | Blob;
+
 type IconSource = {
   read: (pkg: string) => Promise<CachedIcon | undefined>;
   write: (pkg: string, entry: CachedIcon) => Promise<void>;
-  available: (uri: string) => boolean;
+  restore: (uri: string) => Promise<Icon | null>;
   getAccess: (packageName: string) => Promise<IconAccess | undefined>;
-  download: (url: string, pkg: string) => Promise<string | null>;
+  download: (
+    url: string,
+    pkg: string,
+  ) => Promise<string | { uri: string; image: Blob } | null>;
   publish: (packageName: string, icon: string) => Promise<boolean>;
 };
 
@@ -17,7 +22,7 @@ const RETRY_DELAY_MS = 60_000;
 const URL_TTL_MS = 4 * 60_000;
 
 export function createSharedIconResolver(source: IconSource, now = Date.now) {
-  const pending = new Map<string, Promise<string | null>>();
+  const pending = new Map<string, Promise<Icon | null>>();
   const retryAfter = new Map<string, number>();
 
   async function resolve(packageName: string, localIcon?: string) {
@@ -26,10 +31,11 @@ export function createSharedIconResolver(source: IconSource, now = Date.now) {
       if (localIcon) return localIcon;
       if (
         cached.uri &&
-        (cached.expiresAt === null || cached.expiresAt > now()) &&
-        source.available(cached.uri)
-      )
-        return cached.uri;
+        (cached.expiresAt === null || cached.expiresAt > now())
+      ) {
+        const icon = await source.restore(cached.uri);
+        if (icon) return icon;
+      }
     }
 
     const started = now();
@@ -38,13 +44,14 @@ export function createSharedIconResolver(source: IconSource, now = Date.now) {
 
     if (!localIcon) {
       if (!access.downloadUrl) return null;
-      const uri = await source.download(access.downloadUrl, packageName);
-      if (!uri) return null;
+      const result = await source.download(access.downloadUrl, packageName);
+      if (!result) return null;
+      const uri = typeof result === "string" ? result : result.uri;
       await source.write(packageName, {
         uri,
         expiresAt: uri === access.downloadUrl ? started + URL_TTL_MS : null,
       });
-      return uri;
+      return typeof result === "string" ? result : result.image;
     }
 
     if (

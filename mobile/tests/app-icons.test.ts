@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as webIcons from "../src/api/icon-files.web";
 import {
   createSharedIconResolver,
   type CachedIcon,
@@ -12,7 +13,7 @@ function storage() {
     write: async (pkg: string, row: CachedIcon) => {
       rows.set(pkg, row);
     },
-    available: () => true,
+    restore: async (uri: string) => uri,
   };
 }
 
@@ -108,7 +109,7 @@ test("a new session reuses the PNG until the OS evicts it", async () => {
   let exists = true;
   const source = {
     ...storage(),
-    available: () => exists,
+    restore: async (uri: string) => (exists ? uri : null),
     getAccess: async () => {
       checks++;
       return { downloadUrl: "https://example.test/signed", canPublish: false };
@@ -125,7 +126,7 @@ test("a new session reuses the PNG until the OS evicts it", async () => {
   assert.equal(checks, 2);
 });
 
-test("web refreshes a signed URL before its five-minute expiry", async () => {
+test("web fallback refreshes a signed URL before its five-minute expiry", async () => {
   let now = 0;
   let checks = 0;
   const source = {
@@ -167,4 +168,75 @@ test("a published package reuses the current installed version across restarts",
     "file:///new.png",
   );
   assert.equal(checks, 1);
+});
+
+test("web persists only a cache key and restores PNGs beyond URL expiry", async (t) => {
+  const images = new Map<string, Response>();
+  const before = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      open: async () => ({
+        put: async (key: string, response: Response) =>
+          images.set(key, response),
+        match: async (key: string) => images.get(key)?.clone(),
+      }),
+      delete: async () => images.clear(),
+    },
+  });
+  t.after(() => {
+    if (before) Object.defineProperty(globalThis, "caches", before);
+    else Reflect.deleteProperty(globalThis, "caches");
+  });
+  let now = 0;
+  let checks = 0;
+  const url = "https://example.test/icon?signature=secret";
+  const fetchImage = t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response("bytes", { headers: { "Content-Type": "image/png" } }),
+  );
+  const source = {
+    ...storage(),
+    ...webIcons,
+    getAccess: async () => {
+      checks++;
+      return { downloadUrl: url, canPublish: false };
+    },
+    publish: async () => false,
+  };
+  const load = () => createSharedIconResolver(source, () => now)("com.chat");
+  const first = await load();
+  assert.ok(first instanceof Blob);
+  const row = await source.read("com.chat");
+  assert.equal(row?.expiresAt, null);
+  assert.ok(row?.uri && images.has(row.uri) && !row.uri.includes("signature"));
+  now += 24 * 3600_000;
+  const restored = await load();
+  assert.ok(restored instanceof Blob);
+  assert.equal(await restored.text(), "bytes");
+  assert.equal(checks, 1);
+  assert.equal(fetchImage.mock.callCount(), 1);
+  images.clear();
+  await load();
+  assert.equal(checks, 2);
+  assert.equal(fetchImage.mock.callCount(), 2);
+  await webIcons.clearWebIcons();
+  assert.equal(images.size, 0);
+  fetchImage.mock.mockImplementation(async () => {
+    throw new TypeError("CORS");
+  });
+  assert.equal(await load(), url);
+  assert.equal((await source.read("com.chat"))?.expiresAt, now + 240_000);
+});
+
+test("web falls back to a signed URL when Cache Storage is missing", async () => {
+  const url = "https://example.test/icon";
+  assert.equal(await webIcons.download(url, "com.chat"), url);
+  assert.equal(await webIcons.restore(url), url);
+  assert.equal(
+    await webIcons.restore("/.notify-me/app-icons/com.chat.png"),
+    null,
+  );
 });

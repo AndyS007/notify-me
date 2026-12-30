@@ -10,6 +10,7 @@ export function useAppIcon(packageName: string, enabled = false) {
   useEffect(() => {
     if (!packageName || packageName === SMS_PACKAGE_NAME) return;
     let cancelled = false;
+    let objectUrl: string | undefined;
     async function load() {
       const local = await loadAppIcon(packageName);
       if (cancelled) return;
@@ -19,13 +20,21 @@ export function useAppIcon(packageName: string, enabled = false) {
           void sharedIcon(packageName, local);
         }
       } else if (Platform.OS !== "android" || enabled) {
-        const uri = await sharedIcon(packageName);
-        if (!cancelled && uri) setIcon({ pkg: packageName, uri });
+        const image = await sharedIcon(packageName);
+        if (cancelled || !image) return;
+        // Concurrent consumers share a Blob but own independent URL lifetimes.
+        if (typeof image === "string") {
+          setIcon({ pkg: packageName, uri: image });
+        } else {
+          objectUrl = URL.createObjectURL(image);
+          setIcon({ pkg: packageName, uri: objectUrl });
+        }
       }
     }
     void load();
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [packageName, enabled]);
 

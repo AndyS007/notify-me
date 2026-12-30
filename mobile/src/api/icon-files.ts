@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
 
-export function available(uri: string) {
-  return new File(uri).size > 0;
+export async function restore(uri: string) {
+  return new File(uri).size > 0 ? uri : null;
 }
 
 export async function download(url: string, pkg: string) {
@@ -22,4 +22,8 @@ export async function download(url: string, pkg: string) {
 
 export function readPng(uri: string) {
   return new File(uri).arrayBuffer();
+}
+
+export async function clearWebIcons() {
+  // Native files live in the OS-managed cache.
 }
