@@ -8,16 +8,12 @@ import { useUnistyles } from "react-native-unistyles";
 import { reportError } from "../../src/utils/error-reporter";
 import { syncPushTokenAsync, useRegisterDevice } from "../../src/api/devices";
 import { DrawerContent } from "../../src/components/DrawerContent";
-import {
-  addPushReceivedListener,
-  addPushResponseListener,
-} from "../../src/services/push-service";
+import { usePushNotificationNavigation } from "../../src/hooks/use-push-notification-navigation";
 import {
   closeSmsListenerSession,
   openSmsListenerSession,
   startSmsListener,
 } from "../../src/services/sms-listener";
-import { pullSync } from "../../src/services/sync-service";
 import { syncAppSettings } from "../../src/services/app-settings-sync-service";
 
 export default function HomeLayout() {
@@ -44,21 +40,7 @@ export default function HomeLayout() {
     });
   }, [isSignedIn, registerDevice]);
 
-  useEffect(() => {
-    if (!isSignedIn) return;
-
-    const syncOnPush = () => {
-      pullSync().catch((err) => reportError(err));
-    };
-
-    const receivedSub = addPushReceivedListener(syncOnPush);
-    const responseSub = addPushResponseListener(syncOnPush);
-
-    return () => {
-      receivedSub.remove();
-      responseSub.remove();
-    };
-  }, [isSignedIn]);
+  usePushNotificationNavigation(isSignedIn);
 
   useEffect(() => {
     if (!isSignedIn) return;

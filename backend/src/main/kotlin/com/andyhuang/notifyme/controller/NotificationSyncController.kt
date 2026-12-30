@@ -15,6 +15,8 @@ import jakarta.servlet.http.HttpServletRequest
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.ResponseEntity
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.bind.annotation.*
 import java.time.Instant
 import java.util.UUID
@@ -161,6 +163,19 @@ class NotificationSyncController(
                 serverRevision = currentHead,
             )
         )
+    }
+
+    /** Fetch a tapped notification without walking the revision feed. */
+    @GetMapping("/{id}")
+    @Transactional(readOnly = true)
+    fun pullOne(
+        @PathVariable id: UUID,
+        httpRequest: HttpServletRequest,
+    ): ResponseEntity<SyncRecord> {
+        val user = httpRequest.getAttribute(ClerkAuthFilter.USER_ATTRIBUTE) as User
+        val row = notificationRepository.findByIdAndUser(id, user)
+            ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(row.toSyncRecord())
     }
 
     @PostMapping
@@ -311,7 +326,14 @@ class NotificationSyncController(
                 )
             }
         }
-        expoPushService.sendAsync(messages)
+        if (messages.isEmpty()) return
+        // A device can pull immediately after receiving the push. Don't send
+        // until these rows are visible to other transactions; rollback sends nothing.
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCommit() {
+                expoPushService.sendAsync(messages)
+            }
+        })
     }
 
     private fun Notification.toSyncRecord() = SyncRecord(

@@ -5,6 +5,7 @@ import { db } from "@db";
 import { appSettings, notifications, sharedIcons, syncState } from "@db/schema";
 import { useCallback } from "react";
 import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
+import { withTappedNotificationWriteLock } from "@services/sync-service";
 import { closeSmsListenerSession } from "@services/sms-listener";
 
 export function useSignOutConfirm() {
@@ -28,8 +29,10 @@ export function useSignOutConfirm() {
         onPress: async () => {
           await closeSmsListenerSession();
           await withAppSettingsSyncLock(async () => {
-            await cleanDb();
-            await signOut();
+            await withTappedNotificationWriteLock(async () => {
+              await cleanDb();
+              await signOut();
+            });
           });
         },
       },

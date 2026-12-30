@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/sqlite-proxy";
 import type { Db } from "../src/db";
 import {
   acknowledgeNotificationPush,
-  applyPulledNotificationUpdate,
+  upsertPulledNotification,
   deleteAppNotifications,
   queryNotificationIds,
 } from "../src/db/notifications";
@@ -142,12 +142,19 @@ test("an older pull cannot overwrite a newer local delete; a fresh remote tombst
     serverRevision: 1,
   };
   await deleteAppNotifications(db, "chat", [id], 200);
-  assert.equal(await applyPulledNotificationUpdate(db, id, remote), 0);
+  assert.equal(
+    await upsertPulledNotification(db, {
+      ...remote,
+      clientId: String(row(id).client_id),
+    }),
+    0,
+  );
   assert.equal(row(id).deleted_at, 200);
   assert.equal(row(id).synced, 0);
   const other = insert("chat");
   assert.equal(
-    await applyPulledNotificationUpdate(db, other, {
+    await upsertPulledNotification(db, {
+      clientId: String(row(other).client_id),
       ...remote,
       updatedAt: 250,
       deletedAt: 250,
@@ -157,4 +164,38 @@ test("an older pull cannot overwrite a newer local delete; a fresh remote tombst
   );
   assert.equal(row(other).deleted_at, 250);
   assert.equal(row(other).synced, 1);
+});
+
+test("targeted and feed pulls of one UUID converge to one local row", async (t) => {
+  const { db, sqlite } = setup(t);
+  const record = {
+    clientId: "same-notification",
+    deviceId: "origin",
+    packageName: "chat",
+    appName: "Chat",
+    title: "Title",
+    text: "Body",
+    timestamp: 100,
+    updatedAt: 100,
+    deletedAt: null,
+    serverRevision: 42,
+  };
+  const results = await Promise.all([
+    upsertPulledNotification(db, record),
+    upsertPulledNotification(db, record),
+  ]);
+  assert.equal(
+    results.reduce((a, b) => a + b, 0),
+    1,
+  );
+  const rows = sqlite
+    .prepare("SELECT * FROM notifications WHERE client_id=?")
+    .all(record.clientId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].synced, 1);
+  assert.equal(rows[0].server_revision, 42);
+  assert.equal(
+    sqlite.prepare("SELECT count(*) AS count FROM sync_state").get()?.count,
+    0,
+  );
 });

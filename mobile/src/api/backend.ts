@@ -17,8 +17,7 @@ export type AppSummaryPageResponse =
 export type SyncPushItem = components["schemas"]["SyncPushItem"];
 export type SyncPushRequest = components["schemas"]["SyncPushRequest"];
 export type SyncPushResponse = components["schemas"]["SyncPushResponse"];
-export type SyncPushResultItem =
-  components["schemas"]["SyncPushResultItem"];
+export type SyncPushResultItem = components["schemas"]["SyncPushResultItem"];
 export type SyncRecord = components["schemas"]["SyncRecord"];
 export type SyncPullResponse = components["schemas"]["SyncPullResponse"];
 
@@ -75,12 +74,21 @@ export const api = {
     return data!;
   },
 
+  async pullNotification(id: string): Promise<SyncRecord> {
+    const { data } = await client.GET("/sync/notifications/{id}", {
+      params: { path: { id } },
+    });
+    return data!;
+  },
+
   async syncPush(body: SyncPushRequest): Promise<SyncPushResponse> {
     const { data } = await client.POST("/sync/notifications", { body });
     return data!;
   },
 
-  async pushAppSettings(settings: AppSettingItem[]): Promise<SyncAppSettingsResponse> {
+  async pushAppSettings(
+    settings: AppSettingItem[],
+  ): Promise<SyncAppSettingsResponse> {
     const { data } = await client.PUT("/app-settings/sync", {
       body: { settings },
     });

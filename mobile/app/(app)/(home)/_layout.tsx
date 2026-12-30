@@ -6,6 +6,8 @@ import { useUnistyles } from "react-native-unistyles";
  * per-app detail view from the chat-list animates as a Stack push
  * (slide from right) rather than a Drawer screen swap (no animation).
  */
+export const unstable_settings = { initialRouteName: "(tabs)" };
+
 export default function AppStackLayout() {
   const { theme } = useUnistyles();
 
@@ -21,6 +23,7 @@ export default function AppStackLayout() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen
         name="notifications/[packageName]"
+        dangerouslySingular
         options={{ animation: "slide_from_right" }}
       />
     </Stack>
