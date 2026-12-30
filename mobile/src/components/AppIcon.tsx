@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Image, View, Text, StyleSheet } from "react-native";
 
 type Props = {
@@ -7,34 +7,35 @@ type Props = {
   size?: number;
 };
 
-export function AppIcon({ iconUri, appName, size = 44 }: Props) {
-  const initial = (appName[0] ?? "?").toUpperCase();
+export function AppIcon(props: Props) {
+  return <IconContent key={props.iconUri} {...props} />;
+}
 
-  if (iconUri) {
-    return (
-      <Image
-        source={{ uri: iconUri }}
-        style={[
-          styles.image,
-          { width: size, height: size, borderRadius: size / 5 },
-        ]}
-      />
-    );
-  }
+function IconContent({ iconUri, appName, size = 44 }: Props) {
+  const [loaded, setLoaded] = useState(false);
+  const initial = (appName[0] ?? "?").toUpperCase();
 
   return (
     <View
       style={[
-        styles.fallback,
-        {
-          width: size,
-          height: size,
-          borderRadius: size / 5,
-          backgroundColor: stringToColor(appName),
-        },
+        styles.container,
+        { width: size, height: size, borderRadius: size / 5 },
+        !loaded && { backgroundColor: stringToColor(appName) },
       ]}
     >
-      <Text style={[styles.initial, { fontSize: size * 0.42 }]}>{initial}</Text>
+      {!loaded && (
+        <Text style={[styles.initial, { fontSize: size * 0.42 }]}>
+          {initial}
+        </Text>
+      )}
+      {iconUri && (
+        <Image
+          source={{ uri: iconUri }}
+          style={[StyleSheet.absoluteFill, { width: size, height: size }]}
+          onLoad={() => setLoaded(true)}
+          onError={() => setLoaded(false)}
+        />
+      )}
     </View>
   );
 }
@@ -49,10 +50,8 @@ function stringToColor(str: string): string {
 }
 
 const styles = StyleSheet.create({
-  image: {
-    resizeMode: "cover",
-  },
-  fallback: {
+  container: {
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
   },
