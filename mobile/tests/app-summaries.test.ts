@@ -92,11 +92,41 @@ test("shows captured and synced notifications before app settings exist", async 
       latestTitle,
     })),
     [
-      { packageName: "com.remote.app", totalCount: 2, latestTitle: "latest" },
       { packageName: "sms", totalCount: 1, latestTitle: "SMS" },
+      { packageName: "com.remote.app", totalCount: 2, latestTitle: "latest" },
     ],
   );
-  assert.equal(items[0].appName, "com.remote.app");
+  assert.equal(items[1].appName, "com.remote.app");
+});
+
+test("pins older SMS before the first page without changing app ordering", async (t) => {
+  const { read, insert, setting, sqlite } = setup(t);
+  insert("sms", 10, "old SMS");
+  insert("sms", 20, "latest SMS");
+  setting("sms", 1);
+  for (let i = 0; i < 35; i++) {
+    insert(`app-${i}`, 100 + i, "new app notification");
+  }
+
+  const items = await read();
+  assert.equal(items[0].packageName, "sms");
+  assert.equal(items[0].totalCount, 2);
+  assert.equal(items[0].latestTitle, "latest SMS");
+  assert.deepEqual(
+    items.slice(1).map((item) => item.packageName),
+    Array.from({ length: 35 }, (_, i) => `app-${34 - i}`),
+  );
+  assert.equal(items.slice(0, 30).length, 30);
+
+  setting("sms", 0);
+  assert.deepEqual(await read(), items.slice(1));
+  setting("sms", 1);
+  assert.deepEqual(await read(), items);
+
+  sqlite
+    .prepare("UPDATE notifications SET deleted_at = 500 WHERE package_name = ?")
+    .run("sms");
+  assert.deepEqual(await read(), items.slice(1));
 });
 
 test("still excludes explicitly disabled apps and soft-deleted notifications", async (t) => {

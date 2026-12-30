@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 
 type Props = {
+  packageName: string;
   displayName: string;
   icon: string | null;
   loadedCount: number;
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export function NotificationDetailHeader({
+  packageName,
   displayName,
   icon,
   loadedCount,
@@ -51,7 +53,14 @@ export function NotificationDetailHeader({
           color={theme.colors.accent}
         />
       </Pressable>
-      {!selecting && <AppIcon iconUri={icon} appName={displayName} size={36} />}
+      {!selecting && (
+        <AppIcon
+          packageName={packageName}
+          iconUri={icon}
+          appName={displayName}
+          size={36}
+        />
+      )}
       <View style={styles.headerText}>
         <Text style={styles.title} numberOfLines={1}>
           {selecting ? `${selectedCount} selected` : displayName}

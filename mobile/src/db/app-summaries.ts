@@ -1,6 +1,7 @@
 import { and, count, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "./index";
+import { SMS_PACKAGE_NAME } from "./app-settings";
 import { appSettings, notifications } from "./schema";
 
 export type AppSummary = {
@@ -83,7 +84,13 @@ export async function queryAppSummaries(
     .innerJoin(notifications, eq(notifications.id, sql`(${latestId})`))
     .leftJoin(appSettings, eq(counts.packageName, appSettings.packageName))
     .where(or(isNull(appSettings.packageName), eq(appSettings.enabled, 1)))
-    .orderBy(desc(notifications.timestamp), desc(notifications.id));
+    // SMS is a built-in inbox, not an installed app. Pin it before slicing
+    // pages in useAppSummaries; ordinary apps keep newest-first ordering.
+    .orderBy(
+      desc(sql`${counts.packageName} = ${SMS_PACKAGE_NAME}`),
+      desc(notifications.timestamp),
+      desc(notifications.id),
+    );
 
   return rows.map((row) => ({
     ...row,
