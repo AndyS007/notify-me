@@ -1,5 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq, lt, or, sql } from "drizzle-orm";
 import type { Db } from "./index";
+import type { components } from "../api/schema";
 import { appSettings, syncState } from "./schema";
 
 export type AppSettingRecord = typeof appSettings.$inferSelect;
@@ -94,15 +95,26 @@ export async function writeAppEnabled(
   appName: string,
   enabled: boolean,
 ): Promise<void> {
-  if (!packageName || (packageName === OWN_PACKAGE_NAME && enabled)) return;
+  if (!packageName || packageName === OWN_PACKAGE_NAME) return;
   const value = enabled ? 1 : 0;
   const now = Date.now();
   await database
     .insert(appSettings)
-    .values({ packageName, appName, enabled: value, updatedAt: now })
+    .values({
+      packageName,
+      appName,
+      enabled: value,
+      updatedAt: now,
+      syncStatus: "pending",
+    })
     .onConflictDoUpdate({
       target: appSettings.packageName,
-      set: { enabled: value, appName, updatedAt: now },
+      set: {
+        enabled: value,
+        appName,
+        updatedAt: sql<number>`max(${appSettings.updatedAt} + 1, ${now})`,
+        syncStatus: "pending",
+      },
     });
 }
 
@@ -133,4 +145,66 @@ export async function writeDiscoveredApps(
         set: { appName: app.appName, isSystemApp: isSystem },
       });
   }
+}
+
+type AppSettingItem = components["schemas"]["AppSettingItem"];
+
+/** Only locally changed preferences are uploaded, including explicit opt-outs. */
+export async function queryPendingAppSettings(
+  database: Pick<Db, "select">,
+): Promise<AppSettingItem[]> {
+  const rows = await database
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.syncStatus, "pending"));
+  return rows.map((row) => ({
+    packageName: row.packageName,
+    appName: row.appName,
+    enabled: row.enabled === 1,
+    isSystemApp: row.isSystemApp === 1,
+    updatedAt: row.updatedAt,
+  }));
+}
+
+/** A successful request must not clear a choice made while it was in flight. */
+export async function acknowledgeAppSetting(
+  database: Pick<Db, "update">,
+  setting: AppSettingItem,
+): Promise<void> {
+  await database
+    .update(appSettings)
+    .set({ syncStatus: "synced" })
+    .where(
+      and(
+        eq(appSettings.packageName, setting.packageName),
+        eq(appSettings.updatedAt, setting.updatedAt),
+        eq(appSettings.syncStatus, "pending"),
+      ),
+    );
+}
+
+/** Discovery timestamps are not preferences; only explicit choices use LWW. */
+export async function mergeRemoteAppSetting(
+  database: Pick<Db, "insert">,
+  setting: AppSettingItem,
+): Promise<void> {
+  if (!setting.packageName || setting.packageName === OWN_PACKAGE_NAME) return;
+  const values = {
+    appName: setting.appName,
+    enabled: setting.enabled ? 1 : 0,
+    isSystemApp: setting.isSystemApp ? 1 : 0,
+    updatedAt: setting.updatedAt,
+    syncStatus: "synced" as const,
+  };
+  await database
+    .insert(appSettings)
+    .values({ packageName: setting.packageName, ...values })
+    .onConflictDoUpdate({
+      target: appSettings.packageName,
+      set: values,
+      setWhere: or(
+        eq(appSettings.syncStatus, "local"),
+        lt(appSettings.updatedAt, setting.updatedAt),
+      ),
+    });
 }

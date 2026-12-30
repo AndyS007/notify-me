@@ -1,3 +1,4 @@
+import { syncAppSettings } from "@services/app-settings-sync-service";
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { addDatabaseChangeListener } from "expo-sqlite";
@@ -88,6 +89,7 @@ export function useAppSettings() {
     setLoading(true);
     try {
       await syncAppsFromDevice();
+      await syncAppSettings();
     } catch (err) {
       reportError(err);
     } finally {

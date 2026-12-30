@@ -1,3 +1,4 @@
+import { syncAppSettings } from "@services/app-settings-sync-service";
 import {
   pullSync,
   pullSyncOnFocus,
@@ -81,6 +82,7 @@ export function useNotificationSync(refresh: () => Promise<void>) {
         // Offline: still refresh from the local cache.
         reportError(err);
       }
+      await syncAppSettings().catch(reportError);
       await refresh();
       triggerPushSync();
     } catch (err) {

@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
 import { Drawer } from "expo-router/drawer";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import { useUnistyles } from "react-native-unistyles";
 import { reportError } from "../../src/utils/error-reporter";
 import { syncPushTokenAsync, useRegisterDevice } from "../../src/api/devices";
@@ -13,6 +14,7 @@ import {
 } from "../../src/services/push-service";
 import { startSmsListener } from "../../src/services/sms-listener";
 import { pullSync, pushSync } from "../../src/services/sync-service";
+import { syncAppSettings } from "../../src/services/app-settings-sync-service";
 
 export default function HomeLayout() {
   const { isSignedIn } = useAuth();
@@ -59,6 +61,16 @@ export default function HomeLayout() {
     startSmsListener(() => {
       pushSync().catch((err) => reportError(err));
     }).catch((err) => reportError(err));
+  }, [isSignedIn]);
+
+  useEffect(() => {
+    if (!isSignedIn) return;
+    const sync = () => void syncAppSettings().catch(reportError);
+    sync();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") sync();
+    });
+    return () => sub.remove();
   }, [isSignedIn]);
 
   if (!isSignedIn) {
