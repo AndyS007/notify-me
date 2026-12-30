@@ -1,65 +1,49 @@
-import { Platform } from "react-native";
+import { requireOptionalNativeModule, type EventSubscription } from "expo";
 import * as Crypto from "expo-crypto";
+import { PermissionsAndroid, Platform } from "react-native";
 import { reportError } from "@utils/error-reporter";
-// The library ships no TypeScript declarations; per project convention we do
-// not fabricate one — everything below is typed as `any`.
-import {
-  checkIfHasSMSPermission,
-  requestReadSMSPermission,
-  startReadSMS,
-  stopReadSMS,
-  // @ts-expect-error The SMS package has no declarations.
-} from "@maniac-tech/react-native-expo-read-sms";
 import { db } from "@db";
 import { notifications } from "@db/schema";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
-import { canCaptureNotification } from "./app-settings-service";
 import { getLocalDeviceId } from "@api/devices";
+import { canCaptureNotification } from "./app-settings-service";
+import { pushSync } from "./sync-service";
+import {
+  createSmsListenerLifecycle,
+  type SmsMessage,
+} from "./sms-listener-lifecycle";
 
-export type SmsPermissionStatus = {
-  hasReceiveSmsPermission: boolean;
-  hasReadSmsPermission: boolean;
+type SmsModule = {
+  start(): boolean;
+  stop(): void;
+  addListener(
+    event: "onSmsReceived",
+    handler: (message: SmsMessage) => void,
+  ): EventSubscription;
 };
 
-export async function getSmsPermissionStatus(): Promise<SmsPermissionStatus> {
-  if (Platform.OS !== "android") {
-    return { hasReceiveSmsPermission: false, hasReadSmsPermission: false };
-  }
-  return checkIfHasSMSPermission();
+const nativeSms =
+  Platform.OS === "android"
+    ? requireOptionalNativeModule<SmsModule>("LocalSmsListener")
+    : null;
+
+export async function hasSmsPermission(): Promise<boolean> {
+  if (!nativeSms) return false;
+  return PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS);
 }
 
 export async function requestSmsPermission(): Promise<boolean> {
-  if (Platform.OS !== "android") return false;
-  return requestReadSMSPermission();
+  if (!nativeSms) return false;
+  return (
+    (await PermissionsAndroid.request(
+      PermissionsAndroid.PERMISSIONS.RECEIVE_SMS,
+    )) === PermissionsAndroid.RESULTS.GRANTED
+  );
 }
 
-/**
- * The native module delivers each SMS as the output of Java's
- * `Arrays.toString(new String[]{ address, body })`, e.g.
- * `"[+15551234567, hello world]"`. Parse it into the two fields.
- */
-function parseNativeSmsPayload(raw: string): { address: string; body: string } {
-  let inner = raw;
-  if (inner.startsWith("[") && inner.endsWith("]")) {
-    inner = inner.slice(1, -1);
-  }
-  // Arrays.toString separator is ", ". Body may contain commas, so split on
-  // the FIRST occurrence only.
-  const sepIdx = inner.indexOf(", ");
-  if (sepIdx === -1) {
-    return { address: inner.trim(), body: "" };
-  }
-  const address = inner.slice(0, sepIdx).trim();
-  const body = inner.slice(sepIdx + 2);
-  return {
-    address: address === "null" ? "" : address,
-    body: body === "null" ? "" : body,
-  };
-}
-
-async function persistSms(address: string, body: string): Promise<boolean> {
-  if (!address && !body) return false;
-  if (!(await canCaptureNotification(SMS_PACKAGE_NAME))) return false;
+async function saveSms({ address, body }: SmsMessage) {
+  if (!address && !body) return;
+  if (!(await canCaptureNotification(SMS_PACKAGE_NAME))) return;
   const deviceId = await getLocalDeviceId();
   const now = Date.now();
   await db.insert(notifications).values({
@@ -72,50 +56,39 @@ async function persistSms(address: string, body: string): Promise<boolean> {
     timestamp: now,
     updatedAt: now,
   });
-  return true;
+  // Do not hold the listener lifecycle open while waiting on network sync.
+  void pushSync().catch(reportError);
 }
 
-let listening = false;
-
-/**
- * Starts listening for inbound SMS. Idempotent — a second call is a no-op.
- * Returns true when the listener is actively running (permission granted).
- */
-export async function startSmsListener(
-  onMessage?: () => void,
-): Promise<boolean> {
-  if (Platform.OS !== "android") return false;
-  if (listening) return true;
-
-  const { hasReadSmsPermission, hasReceiveSmsPermission } =
-    await getSmsPermissionStatus();
-  if (!hasReadSmsPermission || !hasReceiveSmsPermission) return false;
-
-  startReadSMS((status: string, sms: string) => {
-    if (status !== "success" || typeof sms !== "string" || !sms) return;
+const lifecycle = createSmsListenerLifecycle({
+  hasPermission: hasSmsPermission,
+  subscribe(handler) {
+    if (!nativeSms) return null;
+    const subscription = nativeSms.addListener("onSmsReceived", handler);
     try {
-      const { address, body } = parseNativeSmsPayload(sms);
-      persistSms(address, body)
-        .then((saved) => {
-          if (saved) onMessage?.();
-        })
-        .catch((err) => reportError(err));
-    } catch (err) {
-      reportError(err);
+      if (nativeSms.start()) {
+        return {
+          remove() {
+            try {
+              nativeSms.stop();
+            } finally {
+              subscription.remove();
+            }
+          },
+        };
+      }
+    } catch (error) {
+      subscription.remove();
+      throw error;
     }
-  });
+    subscription.remove();
+    return null;
+  },
+  onMessage: saveSms,
+  onError: reportError,
+});
 
-  listening = true;
-  return true;
-}
-
-export function stopSmsListener(): void {
-  if (Platform.OS !== "android") return;
-  if (!listening) return;
-  stopReadSMS();
-  listening = false;
-}
-
-export function isSmsListenerActive(): boolean {
-  return listening;
-}
+// The authenticated layout owns the session; permission UI may retry start.
+export const openSmsListenerSession = lifecycle.open;
+export const startSmsListener = lifecycle.start;
+export const closeSmsListenerSession = lifecycle.close;

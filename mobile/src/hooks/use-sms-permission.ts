@@ -1,23 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  getSmsPermissionStatus,
-  requestSmsPermission,
-} from "@services/sms-listener";
+import { hasSmsPermission, requestSmsPermission } from "@services/sms-listener";
+import { reportError } from "@utils/error-reporter";
 
 export function useSmsPermission() {
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
 
   const check = useCallback(async () => {
-    const status = await getSmsPermissionStatus();
-    setHasPermission(
-      status.hasReadSmsPermission && status.hasReceiveSmsPermission,
-    );
+    try {
+      setHasPermission(await hasSmsPermission());
+    } catch (error) {
+      reportError(error);
+      setHasPermission(false);
+    }
   }, []);
 
   const request = useCallback(async () => {
-    const granted = await requestSmsPermission();
-    setHasPermission(granted);
-    return granted;
+    try {
+      const granted = await requestSmsPermission();
+      setHasPermission(granted);
+      return granted;
+    } catch (error) {
+      reportError(error);
+      setHasPermission(false);
+      return false;
+    }
   }, []);
 
   useEffect(() => {

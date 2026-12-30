@@ -5,6 +5,7 @@ import { db } from "@db";
 import { appSettings, notifications, sharedIcons, syncState } from "@db/schema";
 import { useCallback } from "react";
 import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
+import { closeSmsListenerSession } from "@services/sms-listener";
 
 export function useSignOutConfirm() {
   const { signOut } = useAuth();
@@ -25,6 +26,7 @@ export function useSignOutConfirm() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
+          await closeSmsListenerSession();
           await withAppSettingsSyncLock(async () => {
             await cleanDb();
             await signOut();
