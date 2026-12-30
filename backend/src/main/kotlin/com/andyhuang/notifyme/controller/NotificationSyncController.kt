@@ -7,6 +7,8 @@ import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
 import com.andyhuang.notifyme.repository.DeviceRepository
 import com.andyhuang.notifyme.repository.NotificationRepository
+import com.andyhuang.notifyme.service.BrowserUpdate
+import org.springframework.context.ApplicationEventPublisher
 import com.andyhuang.notifyme.service.ExpoPushMessage
 import com.andyhuang.notifyme.service.ExpoPushService
 import com.andyhuang.notifyme.service.NotificationRevisionService
@@ -122,6 +124,7 @@ class NotificationSyncController(
     private val deviceRepository: DeviceRepository,
     private val deviceCache: DeviceCache,
     private val revisionService: NotificationRevisionService,
+    private val events: ApplicationEventPublisher,
     private val expoPushService: ExpoPushService,
 ) {
 
@@ -270,6 +273,7 @@ class NotificationSyncController(
         // don't trigger pushes — other devices will learn about them on the
         // next pull.
         val singleOrigin = originDeviceIds.singleOrNull()
+        if (freshlyCreated.isNotEmpty()) events.publishEvent(BrowserUpdate(user.id))
         fanOut(user, freshlyCreated, singleOrigin)
 
         return ResponseEntity.ok(SyncPushResponse(results = results))

@@ -1,9 +1,10 @@
+import { useBrowserNotifications } from "@services/browser-notifications";
 import { useAuth } from "@clerk/expo";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
 import { Drawer } from "expo-router/drawer";
 import { useEffect, useRef } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useUnistyles } from "react-native-unistyles";
 import { reportError } from "../../src/utils/error-reporter";
 import { syncPushTokenAsync, useRegisterDevice } from "../../src/api/devices";
@@ -21,7 +22,8 @@ import { pullSync } from "../../src/services/sync-service";
 import { syncAppSettings } from "../../src/services/app-settings-sync-service";
 
 export default function HomeLayout() {
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, userId } = useAuth();
+  useBrowserNotifications(userId);
   const { mutate: registerDevice } = useRegisterDevice();
   const registered = useRef(false);
   const { theme } = useUnistyles();
@@ -46,6 +48,8 @@ export default function HomeLayout() {
 
   useEffect(() => {
     if (!isSignedIn) return;
+
+    if (Platform.OS === "web") return;
 
     const syncOnPush = () => {
       pullSync().catch((err) => reportError(err));

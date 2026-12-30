@@ -57,6 +57,7 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
     : null;
 
   const pushEnabled = device.pushEnabled ?? true;
+  const isWeb = device.platform === "web";
   const hasToken = !!device.expoPushToken;
 
   const onTogglePush = (next: boolean) => {
@@ -77,15 +78,17 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
         <View style={styles.pushTextCol}>
           <Text style={styles.pushLabel}>Push notifications</Text>
           <Text style={styles.pushHint}>
-            {hasToken
-              ? "Receive notifications from other devices on this one"
-              : "No push token — open the app on this device to register"}
+            {isWeb
+              ? "Also enable browser notifications on that device"
+              : hasToken
+                ? "Receive notifications from other devices on this one"
+                : "No push token — open the app on this device to register"}
           </Text>
         </View>
         <Switch
           value={pushEnabled}
           onValueChange={onTogglePush}
-          disabled={!hasToken || busy}
+          disabled={(!isWeb && !hasToken) || busy}
           trackColor={{ false: theme.colors.border, true: theme.colors.accent }}
         />
       </View>

@@ -49,3 +49,39 @@ Checklist:
       `registerForPushTokenAsync()`.
 
 No source changes should be needed beyond the entitlement/credential work.
+
+## Browser delivery on Render
+
+The signed-in Expo web app requests a single-use ticket with Clerk and
+redeems it in the first WebSocket frame at `/browser/socket`. A committed
+batch of new notifications sends a sync signal. Foreground tabs pull from
+the existing revision cursor on that signal, reconnect and return to focus.
+Tickets and sockets live on one backend instance. Before scaling horizontally,
+move ticket redemption and event fan-out to shared infrastructure.
+
+For optional system alerts, generate a stable VAPID pair once with
+`npx web-push generate-vapid-keys`. Set these **backend-only** Render
+environment variables and redeploy:
+
+- `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (base64url, no padding)
+- `VAPID_SUBJECT` (a monitored contact such as `mailto:ops@example.com`)
+
+Keep the private key out of Expo and Git. Without all three values the push
+button stays hidden and WebSocket sync still works. Hibernate creates
+`browser_subscriptions` with the project's existing schema update setting.
+Subscriptions include sensitive capability URLs and should stay out of logs.
+Serve the Expo export at the HTTPS origin root with `/notify-sw.js` as
+JavaScript. The backend allows localhost and HTTPS Expo Hosting origins.
+Custom domains must be added to both CORS and socket origin settings.
+
+1. Sign in on web and on a second device. On iOS 16.4+ launch from the Home Screen.
+2. Click **Enable browser notifications** and allow alerts. Each browser
+   now has a separate device ID. Older shared "unknown" entries can remain.
+3. Sync a new message from the second device. Verify the open inbox updates.
+   Opted-in browsers receive a generic system alert per new batch
+   when no connected tab on that device is visible. The alert contains no SMS or notification text.
+4. Close the tab, send another message, then click the alert to reopen the inbox.
+5. Disable push in Devices, disable the local subscription, or sign out.
+   Check that new messages no longer alert that browser. Reconnect after a
+   network interruption to verify catch-up. Browser permissions, OS settings
+   and push-provider reachability affect delivery.

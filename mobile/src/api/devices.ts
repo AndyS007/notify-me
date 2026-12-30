@@ -25,6 +25,13 @@ let cachedDeviceId: string | null = null;
 
 export async function getLocalDeviceId(): Promise<string> {
   if (cachedDeviceId) return cachedDeviceId;
+  if (Platform.OS === "web") {
+    // DeviceInfo returns "unknown" for all browsers. Keep push toggles independent.
+    const key = "notify-me-browser-id";
+    cachedDeviceId = localStorage.getItem(key) ?? crypto.randomUUID();
+    localStorage.setItem(key, cachedDeviceId);
+    return cachedDeviceId;
+  }
   cachedDeviceId = await DeviceInfo.getUniqueId();
   return cachedDeviceId;
 }
@@ -74,6 +81,7 @@ export async function registerDeviceApi(): Promise<RegisterDeviceResponse> {
 }
 
 export async function syncPushTokenAsync(): Promise<void> {
+  if (Platform.OS === "web") return;
   if (registrationPromise) {
     await registrationPromise;
   } else if (!isDeviceRegistered()) {
