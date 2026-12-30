@@ -9,9 +9,9 @@ import React from "react";
 import { StyleSheet } from "react-native-unistyles";
 
 export default function NotificationsScreen() {
-  const { triggerPushSync, ...list } = useNotificationList();
+  const list = useNotificationList();
   const capture = useNotificationCapture();
-  const permissions = useNotificationPermissions(triggerPushSync);
+  const permissions = useNotificationPermissions();
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>

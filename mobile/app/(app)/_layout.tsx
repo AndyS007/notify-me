@@ -12,8 +12,12 @@ import {
   addPushReceivedListener,
   addPushResponseListener,
 } from "../../src/services/push-service";
-import { startSmsListener } from "../../src/services/sms-listener";
-import { pullSync, pushSync } from "../../src/services/sync-service";
+import {
+  closeSmsListenerSession,
+  openSmsListenerSession,
+  startSmsListener,
+} from "../../src/services/sms-listener";
+import { pullSync } from "../../src/services/sync-service";
 import { syncAppSettings } from "../../src/services/app-settings-sync-service";
 
 export default function HomeLayout() {
@@ -58,9 +62,14 @@ export default function HomeLayout() {
 
   useEffect(() => {
     if (!isSignedIn) return;
-    startSmsListener(() => {
-      pushSync().catch((err) => reportError(err));
-    }).catch((err) => reportError(err));
+    openSmsListenerSession().catch(reportError);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void startSmsListener().catch(reportError);
+    });
+    return () => {
+      sub.remove();
+      void closeSmsListenerSession().catch(reportError);
+    };
   }, [isSignedIn]);
 
   useEffect(() => {
