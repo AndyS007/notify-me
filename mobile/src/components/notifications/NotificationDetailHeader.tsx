@@ -51,9 +51,7 @@ export function NotificationDetailHeader({
           color={theme.colors.accent}
         />
       </Pressable>
-      {!selecting && (
-        <AppIcon iconBase64={icon} appName={displayName} size={36} />
-      )}
+      {!selecting && <AppIcon iconUri={icon} appName={displayName} size={36} />}
       <View style={styles.headerText}>
         <Text style={styles.title} numberOfLines={1}>
           {selecting ? `${selectedCount} selected` : displayName}

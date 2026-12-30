@@ -159,7 +159,6 @@ test("changes to each displayed summary field or ordering produce a new list", a
   const changes = [
     { packageName: "com.new" },
     { appName: "New name" },
-    { icon: "icon" },
     { totalCount: 2 },
     { latestTimestamp: 300 },
     { latestTitle: "new title" },
@@ -177,35 +176,18 @@ test("latest live record provides all summary fields and resolves timestamp ties
   const { read, sqlite, insert } = setup(t);
   const add = sqlite.prepare(
     `INSERT INTO notifications
-       (client_id, package_name, app_name, icon, timestamp, title, text)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+       (client_id, package_name, app_name, timestamp, title, text)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
-  add.run("older", "com.chat", "Old name", "old-icon", 100, "old", "text");
-  add.run(
-    "tie-1",
-    "com.chat",
-    "First",
-    "first-icon",
-    200,
-    "first",
-    "first text",
-  );
-  add.run(
-    "tie-2",
-    "com.chat",
-    "Newest",
-    "new-icon",
-    200,
-    "latest",
-    "latest text",
-  );
+  add.run("older", "com.chat", "Old name", 100, "old", "text");
+  add.run("tie-1", "com.chat", "First", 200, "first", "first text");
+  add.run("tie-2", "com.chat", "Newest", 200, "latest", "latest text");
   insert("com.chat", 300, "deleted", 400);
 
   assert.deepEqual(await read(), [
     {
       packageName: "com.chat",
       appName: "Newest",
-      icon: "new-icon",
       totalCount: 3,
       latestTimestamp: 200,
       latestTitle: "latest",

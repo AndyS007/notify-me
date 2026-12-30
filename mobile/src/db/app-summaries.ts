@@ -6,7 +6,6 @@ import { appSettings, notifications } from "./schema";
 export type AppSummary = {
   packageName: string;
   appName: string;
-  icon: string | null;
   totalCount: number;
   latestTimestamp: number;
   latestTitle: string;
@@ -24,7 +23,6 @@ export function reuseUnchangedAppSummaries(
       return (
         a.packageName === b.packageName &&
         a.appName === b.appName &&
-        a.icon === b.icon &&
         a.totalCount === b.totalCount &&
         a.latestTimestamp === b.latestTimestamp &&
         a.latestTitle === b.latestTitle &&
@@ -46,7 +44,7 @@ export async function queryAppSummaries(
 ): Promise<AppSummary[]> {
   // Only read the indexed package name when counting rows. SQLite groups the
   // notifications and returns one row per app, without transferring every
-  // notification's text and icon over the native/JS boundary.
+  // notification's text over the native/JS boundary.
   const counts = database
     .select({
       packageName: notifications.packageName,
@@ -76,7 +74,6 @@ export async function queryAppSummaries(
     .select({
       packageName: notifications.packageName,
       appName: notifications.appName,
-      icon: notifications.icon,
       totalCount: counts.totalCount,
       latestTimestamp: notifications.timestamp,
       latestTitle: notifications.title,

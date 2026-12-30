@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import { FlatList, Platform, Text, TouchableOpacity, View } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
@@ -11,15 +10,13 @@ import {
 } from "@/src/services/debug-log-service";
 import type { DebugLogRecord } from "@db/schema";
 
-const PAGE_SIZE = 500;
-
 export default function LogsScreen() {
   const router = useRouter();
   const { theme } = useUnistyles();
   const [logs, setLogs] = useState<DebugLogRecord[]>([]);
 
   const loadLogs = useCallback(async () => {
-    setLogs(await listDebugLogs(PAGE_SIZE));
+    setLogs(await listDebugLogs());
   }, []);
 
   useFocusEffect(

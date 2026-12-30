@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as SQLite from "expo-sqlite";
 import React, {
   useCallback,
@@ -67,10 +66,9 @@ export default function AppNotificationsScreen() {
   );
 
   const appInfo = appMap.get(packageName);
-  const asyncIcon = useAppIcon(packageName);
+  const icon = useAppIcon(packageName);
   const displayName =
     appInfo?.appName || params.appName || packageName || "Unknown app";
-  const icon = asyncIcon ?? null;
   const selection = useNotificationSelection(packageName, displayName, refresh);
 
   // Keep the local list fresh when the headless task or sync writes new rows.

@@ -49,7 +49,7 @@ function AppSettingsRow({
 
   return (
     <View style={styles.row}>
-      <AppIcon iconBase64={icon} appName={item.appName} size={40} />
+      <AppIcon iconUri={icon} appName={item.appName} size={40} />
       <View style={styles.info}>
         <Text style={styles.appName} numberOfLines={1}>
           {item.appName}

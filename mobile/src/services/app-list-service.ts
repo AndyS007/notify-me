@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 import { ExpoAndroidAppList } from "expo-android-app-list";
 import { eq } from "drizzle-orm";
@@ -88,23 +89,16 @@ export function hasDeviceSyncedThisSession(): boolean {
   return deviceSyncedThisSession;
 }
 
-const iconCache = new Map<string, string>();
+const localIcons = requireOptionalNativeModule<{
+  getUri(packageName: string): Promise<string | null>;
+}>("LocalAppIcon");
 
-export async function loadAppIcon(
-  packageName: string,
-  _size = 256,
-): Promise<string | null> {
-  if (Platform.OS !== "android" || packageName === SMS_PACKAGE_NAME)
-    return null;
-  if (iconCache.has(packageName)) return iconCache.get(packageName)!;
+export async function loadAppIcon(packageName: string): Promise<string | null> {
+  if (!localIcons || packageName === SMS_PACKAGE_NAME) return null;
   try {
-    const base64 = await ExpoAndroidAppList.getAppIcon(packageName);
-    if (base64) {
-      iconCache.set(packageName, base64);
-      return base64;
-    }
+    return await localIcons.getUri(packageName);
   } catch (err) {
     reportError(err);
+    return null;
   }
-  return null;
 }

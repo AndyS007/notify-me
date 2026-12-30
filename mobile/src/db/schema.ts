@@ -35,7 +35,6 @@ export const notifications = sqliteTable(
     title: text("title").notNull().default(""),
     text: text("text").notNull().default(""),
     timestamp: int("timestamp").notNull(),
-    icon: text("icon"),
     deletedAt: int("deleted_at"),
     updatedAt: int("updated_at").notNull().default(0),
     serverRevision: int("server_revision"),
@@ -104,3 +103,10 @@ export const debugLogs = sqliteTable(
 );
 
 export type DebugLogRecord = typeof debugLogs.$inferSelect;
+
+// A null URI records that a shared copy exists when Android uses its own PNG.
+export const sharedIcons = sqliteTable("shared_icons", {
+  packageName: text("package_name").primaryKey(),
+  uri: text("uri"),
+  expiresAt: int("expires_at"),
+});

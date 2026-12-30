@@ -283,7 +283,6 @@ async function ingestRecords(records: SyncRecord[]): Promise<number> {
         deletedAt: item.deletedAt ?? null,
         serverRevision: item.revision,
         synced: 1,
-        icon: null,
       });
       touched++;
     }
