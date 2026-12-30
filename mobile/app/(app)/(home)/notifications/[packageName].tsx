@@ -23,6 +23,10 @@ import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { NotificationDetailHeader } from "../../../../src/components/notifications/NotificationDetailHeader";
 import { NotificationItem } from "../../../../src/components/NotificationItem";
 import { SafeAreaView } from "../../../../src/components/Screen";
+import {
+  SMS_APP_NAME,
+  SMS_PACKAGE_NAME,
+} from "../../../../src/db/app-settings";
 import { useAppIcon } from "../../../../src/hooks/use-app-icon";
 import { useAppList } from "../../../../src/hooks/use-app-list";
 import { useNotificationSelection } from "../../../../src/hooks/use-notification-selection";
@@ -68,7 +72,9 @@ export default function AppNotificationsScreen() {
   const appInfo = appMap.get(packageName);
   const icon = useAppIcon(packageName);
   const displayName =
-    appInfo?.appName || params.appName || packageName || "Unknown app";
+    packageName === SMS_PACKAGE_NAME
+      ? SMS_APP_NAME
+      : appInfo?.appName || params.appName || packageName || "Unknown app";
   const selection = useNotificationSelection(packageName, displayName, refresh);
 
   // Keep the local list fresh when the headless task or sync writes new rows.
@@ -160,6 +166,7 @@ export default function AppNotificationsScreen() {
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
       <NotificationDetailHeader
+        packageName={packageName}
         displayName={displayName}
         icon={icon}
         loadedCount={items.length}

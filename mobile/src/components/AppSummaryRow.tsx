@@ -8,6 +8,7 @@ import { useAppIcon } from "@hooks/use-app-icon";
 import { AppInfo } from "@services/app-list-service";
 import { AppSummary } from "@hooks/use-app-summaries";
 import { formatRelativeTime } from "@utils/format-time";
+import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
 
 type Props = {
   summary: AppSummary;
@@ -25,8 +26,10 @@ export function AppSummaryRow({
   const [menuVisible, setMenuVisible] = useState(false);
   const icon = useAppIcon(summary.packageName);
 
-  const displayName =
-    appInfo?.appName || summary.appName || summary.packageName;
+  const isSms = summary.packageName === SMS_PACKAGE_NAME;
+  const displayName = isSms
+    ? SMS_APP_NAME
+    : appInfo?.appName || summary.appName || summary.packageName;
 
   const preview = summary.latestTitle
     ? `${summary.latestTitle}: ${summary.latestText}`
@@ -57,17 +60,23 @@ export function AppSummaryRow({
         onClose={() => setMenuVisible(false)}
       />
       <TouchableOpacity
-        style={styles.row}
+        style={[styles.row, isSms && styles.smsRow]}
         onPress={() => onPress(summary)}
         onLongPress={handleLongPress}
         activeOpacity={0.6}
       >
-        <AppIcon iconUri={icon} appName={displayName} size={48} />
+        <AppIcon
+          packageName={summary.packageName}
+          iconUri={icon}
+          appName={displayName}
+          size={48}
+        />
         <View style={styles.body}>
           <View style={styles.topRow}>
             <Text style={styles.appName} numberOfLines={1}>
               {displayName}
             </Text>
+            {isSms && <Text style={styles.smsLabel}>Text messages</Text>}
             <Text style={styles.time}>
               {formatRelativeTime(summary.latestTimestamp)}
             </Text>
@@ -96,6 +105,17 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: 12,
     gap: 12,
     backgroundColor: theme.colors.surface,
+  },
+  smsRow: {
+    backgroundColor: theme.colors.smsSurface,
+    borderLeftWidth: 3,
+    borderLeftColor: theme.colors.smsAccent,
+    paddingLeft: 13,
+  },
+  smsLabel: {
+    color: theme.colors.smsAccent,
+    fontSize: 11,
+    fontWeight: "600",
   },
   body: {
     flex: 1,

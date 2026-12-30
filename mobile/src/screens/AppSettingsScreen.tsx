@@ -13,7 +13,7 @@ import { useAppSettings } from "@hooks/use-app-settings";
 import { useAppIcon } from "@hooks/use-app-icon";
 import { AppIcon } from "@components/AppIcon";
 import { ScreenHeader } from "@components/ScreenHeader";
-import type { AppSettingRow } from "@db/app-settings";
+import { SMS_PACKAGE_NAME, type AppSettingRow } from "@db/app-settings";
 import { Alert } from "@components/Alert";
 import { reportError } from "@utils/error-reporter";
 import {
@@ -49,13 +49,18 @@ function AppSettingsRow({
 
   return (
     <View style={styles.row}>
-      <AppIcon iconUri={icon} appName={item.appName} size={40} />
+      <AppIcon
+        packageName={item.packageName}
+        iconUri={icon}
+        appName={item.appName}
+        size={40}
+      />
       <View style={styles.info}>
         <Text style={styles.appName} numberOfLines={1}>
           {item.appName}
         </Text>
         <Text style={styles.packageName} numberOfLines={1}>
-          {item.packageName === "sms"
+          {item.packageName === SMS_PACKAGE_NAME
             ? "Incoming text messages"
             : item.packageName}
         </Text>
