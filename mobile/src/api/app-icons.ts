@@ -1,3 +1,7 @@
+import { eq } from "drizzle-orm";
+import { db } from "@db";
+import { sharedIcons } from "@db/schema";
+import { available, download, readPng } from "./icon-files";
 import { ApiError, client } from "./client";
 import { createSharedIconResolver } from "./app-icon-resolver";
 
@@ -14,21 +18,9 @@ async function getIconAccess(pkg: string) {
   return data;
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-async function downloadIcon(url: string): Promise<string | null> {
-  const response = await fetch(url);
-  if (!response.ok) return null;
-  return encodeBase64(new Uint8Array(await response.arrayBuffer()));
-}
-
 async function publishIcon(pkg: string, icon: string): Promise<boolean> {
-  const bytes = Uint8Array.from(atob(icon), (char) => char.charCodeAt(0));
-  if (bytes.length === 0 || bytes.length > MAX_ICON_BYTES) return false;
+  const bytes = await readPng(icon);
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_ICON_BYTES) return false;
 
   try {
     await client.POST("/app-icons/{pkg}", {
@@ -36,7 +28,7 @@ async function publishIcon(pkg: string, icon: string): Promise<boolean> {
       headers: { "Content-Type": "image/png" },
       body: icon,
       // The generated schema represents the PNG as a string; send raw bytes.
-      bodySerializer: () => bytes.buffer,
+      bodySerializer: () => bytes,
     });
   } catch (error) {
     // Another device may have published this package concurrently.
@@ -47,6 +39,20 @@ async function publishIcon(pkg: string, icon: string): Promise<boolean> {
 
 export const sharedIcon = createSharedIconResolver({
   getAccess: getIconAccess,
-  download: downloadIcon,
+  available,
+  download,
+  async read(packageName) {
+    const [row] = await db
+      .select()
+      .from(sharedIcons)
+      .where(eq(sharedIcons.packageName, packageName));
+    return row;
+  },
+  async write(packageName, entry) {
+    await db
+      .insert(sharedIcons)
+      .values({ packageName, ...entry })
+      .onConflictDoUpdate({ target: sharedIcons.packageName, set: entry });
+  },
   publish: publishIcon,
 });

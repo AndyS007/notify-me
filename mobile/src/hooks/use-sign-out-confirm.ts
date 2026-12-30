@@ -1,7 +1,7 @@
 import { useAuth } from "@clerk/expo";
 import { Alert } from "@components/Alert";
 import { db } from "@db";
-import { appSettings, notifications, syncState } from "@db/schema";
+import { appSettings, notifications, sharedIcons, syncState } from "@db/schema";
 import { useCallback } from "react";
 import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
 
@@ -12,6 +12,7 @@ export function useSignOutConfirm() {
     await Promise.all([
       db.delete(notifications),
       db.delete(appSettings),
+      db.delete(sharedIcons),
       db.delete(syncState),
     ]);
   }, []);

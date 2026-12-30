@@ -5,7 +5,7 @@ import { debugLogs, type DebugLogRecord } from "@db/schema";
 
 export type DebugLogLevel = "info" | "warn" | "error";
 
-const MAX_ROWS = 500;
+const MAX_ROWS = 1000;
 
 // Android-only because the only producer today is the
 // NotificationListenerService headless task, which never fires on iOS/web.
@@ -41,7 +41,7 @@ export async function listDebugLogs(
   return db
     .select()
     .from(debugLogs)
-    .orderBy(desc(debugLogs.createdAt))
+    .orderBy(desc(debugLogs.createdAt), desc(debugLogs.id))
     .limit(limit);
 }
 

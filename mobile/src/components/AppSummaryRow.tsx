@@ -23,11 +23,10 @@ export function AppSummaryRow({
   onDisableApp,
 }: Props) {
   const [menuVisible, setMenuVisible] = useState(false);
-  const asyncIcon = useAppIcon(summary.packageName);
+  const icon = useAppIcon(summary.packageName);
 
   const displayName =
     appInfo?.appName || summary.appName || summary.packageName;
-  const icon = asyncIcon || summary.icon;
 
   const preview = summary.latestTitle
     ? `${summary.latestTitle}: ${summary.latestText}`
@@ -63,7 +62,7 @@ export function AppSummaryRow({
         onLongPress={handleLongPress}
         activeOpacity={0.6}
       >
-        <AppIcon iconBase64={icon} appName={displayName} size={48} />
+        <AppIcon iconUri={icon} appName={displayName} size={48} />
         <View style={styles.body}>
           <View style={styles.topRow}>
             <Text style={styles.appName} numberOfLines={1}>

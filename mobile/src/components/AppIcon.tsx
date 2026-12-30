@@ -2,18 +2,18 @@ import React from "react";
 import { Image, View, Text, StyleSheet } from "react-native";
 
 type Props = {
-  iconBase64?: string | null;
+  iconUri?: string | null;
   appName: string;
   size?: number;
 };
 
-export function AppIcon({ iconBase64, appName, size = 44 }: Props) {
+export function AppIcon({ iconUri, appName, size = 44 }: Props) {
   const initial = (appName[0] ?? "?").toUpperCase();
 
-  if (iconBase64) {
+  if (iconUri) {
     return (
       <Image
-        source={{ uri: `data:image/png;base64,${iconBase64}` }}
+        source={{ uri: iconUri }}
         style={[
           styles.image,
           { width: size, height: size, borderRadius: size / 5 },

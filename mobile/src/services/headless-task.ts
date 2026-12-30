@@ -1,12 +1,13 @@
+import { parseNotification } from "./parse-notification";
 import { reportError } from "@utils/error-reporter";
 import { appendDebugLog } from "./debug-log-service";
-import { type RawNotification, saveNotification } from "./notification-service";
+import { saveNotification } from "./notification-service";
 import { pushSync } from "./sync-service";
 
 const headlessTask = async ({ notification }: { notification: string }) => {
   if (!notification) return;
   try {
-    const parsed: RawNotification = JSON.parse(notification);
+    const parsed = parseNotification(notification);
     if (!(await saveNotification(parsed))) return;
     await appendDebugLog({
       source: "headless-task",
