@@ -9,8 +9,23 @@ import org.springframework.web.socket.WebSocketSession
 import java.util.UUID
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertEquals
+import tools.jackson.databind.json.JsonMapper
 
 class BrowserTests {
+    @Test
+    fun pushKeepsContentAndFitsEncryptedProviderLimit() {
+        val mapper = JsonMapper.builder().build()
+        val message = DeviceMessage("phone", "短信", "余额提醒", mapOf("notificationId" to "42"))
+        val payload = mapper.readTree(pushPayload(mapper, message))
+        assertEquals("短信", payload.get("title").asString())
+        assertEquals("余额提醒", payload.get("body").asString())
+        assertEquals("42", payload.get("notificationId").asString())
+        val large = pushPayload(mapper, message.copy(body = "你好😀".repeat(4000)))
+        assertTrue(large.size <= 3900)
+        assertTrue(mapper.readTree(large).get("body").asString().endsWith("…"))
+    }
+
     @Test
     fun onlyTrustedPushOrigins() {
         assertTrue(supportedEndpoint("https://fcm.googleapis.com/fcm/send/test"))
@@ -39,19 +54,17 @@ class BrowserTests {
         verify(session).sendMessage(TextMessage("ready"))
         `when`(session.isOpen).thenReturn(true)
         sockets.handleMessage(session, TextMessage("visible"))
-        assertTrue(sockets.isVisible(owner, browser.toString()))
-        assertFalse(sockets.isVisible(owner, "other"))
+        val payload = """{"notifications":[{"title":"Mail","body":"Hello"}]}"""
+        assertFalse(sockets.deliver(UUID.randomUUID(), browser.toString(), payload))
+        assertFalse(sockets.deliver(owner, "other", payload))
+        assertTrue(sockets.deliver(owner, browser.toString(), payload))
+        verify(session).sendMessage(TextMessage(payload))
         sockets.handleMessage(session, TextMessage("hidden"))
-        assertFalse(sockets.isVisible(owner, browser.toString()))
+        assertFalse(sockets.deliver(owner, browser.toString(), payload))
         sockets.afterConnectionEstablished(replay)
         sockets.handleMessage(replay, TextMessage(ticket))
         verify(replay).close(CloseStatus.POLICY_VIOLATION)
-        sockets.notifyBrowser(BrowserUpdate(UUID.randomUUID()))
-        verify(session, never()).sendMessage(TextMessage("sync"))
-        sockets.notifyBrowser(BrowserUpdate(owner))
-        verify(session).sendMessage(TextMessage("sync"))
         sockets.afterConnectionClosed(session, CloseStatus.NORMAL)
-        sockets.notifyBrowser(BrowserUpdate(owner))
-        verify(session, times(1)).sendMessage(TextMessage("sync"))
+        assertFalse(sockets.deliver(owner, browser.toString(), payload))
     }
 }

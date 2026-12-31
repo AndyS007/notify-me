@@ -1,9 +1,14 @@
-// Keep captured messages and verification codes off the lock screen.
 self.addEventListener("push", (event) => {
+  let message;
+  try {
+    message = event.data?.json();
+  } catch {
+    // Older server versions sent only a sync signal.
+  }
   event.waitUntil(
-    self.registration.showNotification("Notify Me", {
-      body: "New notifications are available.",
-      tag: "notify-me-sync",
+    self.registration.showNotification(message?.title || "Notify Me", {
+      body: message?.body || "New notifications are available.",
+      tag: message?.notificationId || "notify-me-sync",
     }),
   );
 });

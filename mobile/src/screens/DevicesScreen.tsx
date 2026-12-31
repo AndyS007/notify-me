@@ -23,7 +23,10 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
   const { mutate: updatePushEnabled, isPending } = useUpdateDevicePushEnabled();
 
   const { mutate: deleteDevice, isPending: isDeleting } = useDeleteDevice();
-  const name = device.deviceName ?? device.model ?? "Unknown Device";
+  const name =
+    device.platform === "web"
+      ? `Web browser · ${device.deviceId?.slice(0, 8)}`
+      : (device.deviceName ?? device.model ?? "Unknown Device");
   const busy = isPending || isDeleting || !device.id;
 
   const confirmDelete = () => {
@@ -79,7 +82,7 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
           <Text style={styles.pushLabel}>Push notifications</Text>
           <Text style={styles.pushHint}>
             {isWeb
-              ? "Also enable browser notifications on that device"
+              ? "Controls in-app alerts and browser notifications. Background alerts also need browser permission."
               : hasToken
                 ? "Receive notifications from other devices on this one"
                 : "No push token — open the app on this device to register"}

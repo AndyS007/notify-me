@@ -1,14 +1,18 @@
-import { getLocalDeviceId } from "@api/devices";
+import {
+  getLocalDeviceId,
+  registerDeviceApi,
+  registerBrowserPush,
+} from "@api/devices";
 import { getClerkInstance } from "@clerk/expo";
 import { config } from "@/src/config";
 import { pullSync } from "@services/sync-service";
 import { reportError } from "@utils/error-reporter";
 import { useEffect, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Button, Text, View, Pressable } from "react-native";
 
 const base = config.apiBaseUrl.replace(/\/$/, "") + "/browser";
 
-async function request(path: string, method = "GET", body?: PushSubscription) {
+async function request(path: string, method = "GET") {
   const token = await getClerkInstance().session?.getToken();
   if (!token) throw new Error("Sign in required");
   const response = await fetch(base + path, {
@@ -18,18 +22,27 @@ async function request(path: string, method = "GET", body?: PushSubscription) {
       Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
-    body:
-      body &&
-      JSON.stringify({ ...body.toJSON(), deviceId: await getLocalDeviceId() }),
   });
   if (!response.ok)
     throw new Error("Browser notifications: " + response.status);
   return response;
 }
 
-export function useBrowserNotifications(userId?: string | null) {
+type Preview = {
+  title: string;
+  body: string;
+  data: { notificationId: string };
+};
+
+export function BrowserNotifications() {
+  const [previews, setPreviews] = useState<Preview[]>([]);
   useEffect(() => {
-    if (!userId) return;
+    if (!previews.length) return;
+    const timer = setTimeout(() => setPreviews([]), 8000);
+    return () => clearTimeout(timer);
+  }, [previews]);
+
+  useEffect(() => {
     let stopped = false;
     let socket: WebSocket | undefined;
     let timer: ReturnType<typeof setTimeout>;
@@ -51,6 +64,8 @@ export function useBrowserNotifications(userId?: string | null) {
     };
     async function connect() {
       try {
+        await registerDeviceApi();
+        if (stopped) return;
         const { ticket } = await (await request("/ticket", "POST")).json();
         if (stopped) return;
         const ws = new WebSocket(base.replace(/^http/, "ws") + "/socket");
@@ -58,12 +73,27 @@ export function useBrowserNotifications(userId?: string | null) {
         timer = setTimeout(() => ws.close(), 15000);
         ws.onopen = () => ws.send(ticket);
         ws.onmessage = ({ data }) => {
+          if (stopped) return;
           if (data === "ready") {
             clearTimeout(timer);
             delay = 1000;
             ready = true;
             visibility();
-          } else if (data === "sync") sync();
+            return;
+          }
+          if (data !== "sync" && !document.hidden) {
+            try {
+              const { notifications } = JSON.parse(data);
+              if (Array.isArray(notifications)) {
+                setPreviews((previous) =>
+                  [...previous, ...notifications].slice(-3),
+                );
+              }
+            } catch (error) {
+              reportError(error);
+            }
+          }
+          sync();
         };
         ws.onclose = () => {
           ready = false;
@@ -82,7 +112,49 @@ export function useBrowserNotifications(userId?: string | null) {
       socket?.close();
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [userId]);
+  }, []);
+
+  if (!previews.length) return null;
+  return (
+    <View
+      style={{
+        position: "absolute",
+        top: 16,
+        right: 16,
+        width: 340,
+        maxWidth: "92%",
+        gap: 8,
+        zIndex: 1000,
+      }}
+    >
+      {previews.map(({ title, body, data }) => (
+        <Pressable
+          key={data.notificationId}
+          accessibilityRole="button"
+          accessibilityLabel={`Dismiss ${title}: ${body}`}
+          onPress={() =>
+            setPreviews((items) =>
+              items.filter(
+                (item) => item.data.notificationId !== data.notificationId,
+              ),
+            )
+          }
+          style={{ backgroundColor: "#182338", padding: 16, borderRadius: 14 }}
+        >
+          <Text
+            accessibilityLiveRegion="polite"
+            numberOfLines={1}
+            style={{ color: "#fff", fontWeight: "700" }}
+          >
+            {title || "Notify Me"}
+          </Text>
+          <Text numberOfLines={4} style={{ color: "#e2e8f0", marginTop: 4 }}>
+            {body}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
 }
 
 export async function disableBrowserPush() {
@@ -91,7 +163,7 @@ export async function disableBrowserPush() {
   const sub = await registration?.pushManager.getSubscription();
   if (!sub) return;
   try {
-    await request("/subscription", "DELETE", sub);
+    await request("/subscription", "DELETE");
   } finally {
     await sub.unsubscribe();
   }
@@ -119,7 +191,7 @@ export function BrowserPushControl() {
       setKey(publicKey);
       if (sub) {
         setEnabled(true);
-        await request("/subscription", "PUT", sub);
+        await registerBrowserPush(sub);
       }
     }
     init().catch(() =>
@@ -149,7 +221,7 @@ export function BrowserPushControl() {
           applicationServerKey: key,
         });
         try {
-          await request("/subscription", "PUT", sub);
+          await registerBrowserPush(sub);
           setEnabled(true);
         } catch (err) {
           await sub.unsubscribe();
@@ -166,6 +238,12 @@ export function BrowserPushControl() {
   if (!key) return null;
   return (
     <View>
+      {!enabled && (
+        <Text>
+          System notifications can show message text and verification codes on
+          your lock screen.
+        </Text>
+      )}
       <Button
         disabled={busy}
         onPress={toggle}

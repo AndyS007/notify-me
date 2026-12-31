@@ -38,6 +38,15 @@ class Device(
     @Column(name = "expo_push_token")
     var expoPushToken: String? = null,
 
+    @Column(name = "web_push_endpoint", unique = true, length = 2048)
+    var webPushEndpoint: String? = null,
+
+    @Column(name = "web_push_p256dh")
+    var webPushP256dh: String? = null,
+
+    @Column(name = "web_push_auth")
+    var webPushAuth: String? = null,
+
     @Column(name = "platform")
     var platform: String? = null,
 
@@ -56,4 +65,10 @@ class Device(
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: Instant = Instant.now()
-)
+) {
+    fun clearWebPush() {
+        webPushEndpoint = null
+        webPushP256dh = null
+        webPushAuth = null
+    }
+}

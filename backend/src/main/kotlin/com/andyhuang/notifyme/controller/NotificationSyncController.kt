@@ -1,16 +1,14 @@
 package com.andyhuang.notifyme.controller
 
 import com.andyhuang.notifyme.cache.DeviceCache
-import com.andyhuang.notifyme.cache.DeviceCacheEntry
 import com.andyhuang.notifyme.entity.Notification
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
 import com.andyhuang.notifyme.repository.DeviceRepository
 import com.andyhuang.notifyme.repository.NotificationRepository
-import com.andyhuang.notifyme.service.BrowserUpdate
+import com.andyhuang.notifyme.service.NewNotifications
+import com.andyhuang.notifyme.service.DeviceMessage
 import org.springframework.context.ApplicationEventPublisher
-import com.andyhuang.notifyme.service.ExpoPushMessage
-import com.andyhuang.notifyme.service.ExpoPushService
 import com.andyhuang.notifyme.service.NotificationRevisionService
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.servlet.http.HttpServletRequest
@@ -125,7 +123,6 @@ class NotificationSyncController(
     private val deviceCache: DeviceCache,
     private val revisionService: NotificationRevisionService,
     private val events: ApplicationEventPublisher,
-    private val expoPushService: ExpoPushService,
 ) {
 
     @GetMapping
@@ -182,7 +179,7 @@ class NotificationSyncController(
         }
 
         // The cache only stores the active device's
-        // UUID + push fields; we hydrate a JPA reference via
+        // UUID; we hydrate a JPA reference via
         // `getReferenceById` so Hibernate sees a proxy when wiring the FK
         // without an extra round-trip.
         val deviceIds = request.items.map { it.deviceId }.toSet()
@@ -206,8 +203,7 @@ class NotificationSyncController(
         }
 
         val results = mutableListOf<SyncPushResultItem>()
-        val freshlyCreated = mutableListOf<Notification>()
-        val originDeviceIds = mutableSetOf<String>()
+        val freshlyCreated = mutableListOf<DeviceMessage>()
 
         for ((item, itemId, device) in items) {
             val incomingUpdatedAt = Instant.ofEpochMilli(item.updatedAt)
@@ -257,8 +253,7 @@ class NotificationSyncController(
                     )
                 )
                 if (saved.deletedAt == null) {
-                    freshlyCreated += saved
-                    originDeviceIds += item.deviceId
+                    freshlyCreated += DeviceMessage.from(saved, item.deviceId)
                 }
                 results += SyncPushResultItem(
                     id = item.id,
@@ -272,50 +267,9 @@ class NotificationSyncController(
         // rows, mirroring legacy batch behaviour. Updates and soft-deletes
         // don't trigger pushes — other devices will learn about them on the
         // next pull.
-        val singleOrigin = originDeviceIds.singleOrNull()
-        if (freshlyCreated.isNotEmpty()) events.publishEvent(BrowserUpdate(user.id))
-        fanOut(user, freshlyCreated, singleOrigin)
+        if (freshlyCreated.isNotEmpty()) events.publishEvent(NewNotifications(user.id, freshlyCreated))
 
         return ResponseEntity.ok(SyncPushResponse(results = results))
-    }
-
-    private fun fanOut(
-        user: User,
-        notifications: List<Notification>,
-        originDeviceId: String?,
-    ) {
-        if (notifications.isEmpty()) return
-        val targets: List<DeviceCacheEntry> = deviceCache.findPushTargets(user)
-            .filter { it.deviceId != originDeviceId }
-        if (targets.isEmpty()) return
-
-        val messages = mutableListOf<ExpoPushMessage>()
-        for (device in targets) {
-            val token = device.expoPushToken ?: continue
-            for (n in notifications) {
-                val pushTitle = if (n.appName.isNotBlank()) n.appName else n.title
-                val pushBody = when {
-                    n.appName.isNotBlank() && n.title.isNotBlank() && n.text.isNotBlank() ->
-                        "${n.title} — ${n.text}"
-                    n.title.isNotBlank() && n.text.isNotBlank() -> n.text
-                    n.text.isNotBlank() -> n.text
-                    else -> n.title
-                }
-                messages += ExpoPushMessage(
-                    to = token,
-                    title = pushTitle,
-                    body = pushBody,
-                    data = mapOf(
-                        "type" to "notification",
-                        "notificationId" to n.id.toString(),
-                        "packageName" to n.packageName,
-                        "timestamp" to n.timestamp,
-                        "revision" to n.revision,
-                    ),
-                )
-            }
-        }
-        expoPushService.sendAsync(messages)
     }
 
     private fun Notification.toSyncRecord() = SyncRecord(

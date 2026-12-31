@@ -1,5 +1,7 @@
 // Native devices use Expo push.
-export function useBrowserNotifications(_userId?: string | null) {}
+export function BrowserNotifications() {
+  return null;
+}
 export async function disableBrowserPush() {}
 export function BrowserPushControl() {
   return null;

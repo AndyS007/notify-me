@@ -1,3 +1,4 @@
+import { resetDeviceRegistration } from "@api/devices";
 import { disableBrowserPush } from "@services/browser-notifications";
 import { reportError } from "@utils/error-reporter";
 import { clearWebIcons } from "@api/icon-files";
@@ -33,6 +34,7 @@ export function useSignOutConfirm() {
           await withAppSettingsSyncLock(async () => {
             await cleanDb();
             await signOut();
+            resetDeviceRegistration();
           });
         },
       },

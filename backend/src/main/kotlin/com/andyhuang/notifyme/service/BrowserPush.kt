@@ -2,7 +2,8 @@ package com.andyhuang.notifyme.service
 
 import com.andyhuang.notifyme.entity.User
 import com.andyhuang.notifyme.filter.ClerkAuthFilter
-import jakarta.persistence.*
+import com.andyhuang.notifyme.entity.Device
+import com.andyhuang.notifyme.repository.DeviceRepository
 import nl.martijndwars.webpush.Encoding
 import nl.martijndwars.webpush.Notification
 import nl.martijndwars.webpush.PushService
@@ -11,43 +12,23 @@ import org.apache.http.impl.client.HttpClients
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
-import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.http.HttpStatus
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.event.TransactionalEventListener
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
 import java.net.URI
 import java.security.Security
-import java.util.UUID
 
-@Entity
-@Table(name = "browser_subscriptions", indexes = [Index(columnList = "owner")])
-class BrowserSubscription(
-    @Id val id: UUID = UUID.randomUUID(),
-    val owner: UUID,
-    val deviceId: String,
-    @Column(unique = true, length = 2048) val endpoint: String,
-    val p256dh: String,
-    val auth: String,
-)
-
-interface BrowserSubscriptions : JpaRepository<BrowserSubscription, UUID> {
-    @org.springframework.data.jpa.repository.Query("""
-        select s from BrowserSubscription s where s.owner = ?1 and exists (
-            select d.id from Device d where d.user.id = s.owner and d.deviceId = s.deviceId
-            and d.deletedAt is null and d.pushEnabled = true
-        )
-    """)
-    fun activeFor(owner: UUID): List<BrowserSubscription>
-    fun findByEndpoint(endpoint: String): BrowserSubscription?
-    fun deleteByOwnerAndEndpoint(owner: UUID, endpoint: String)
+data class WebPushRegistration(val endpoint: String, val p256dh: String, val auth: String) {
+    fun validate() {
+        if (!supportedEndpoint(endpoint) || !p256dh.matches(Regex("[A-Za-z0-9_-]{87}")) ||
+            !auth.matches(Regex("[A-Za-z0-9_-]{22}"))) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        }
+    }
 }
-
-data class PushKeys(val p256dh: String, val auth: String)
-data class SubscriptionRequest(val endpoint: String, val keys: PushKeys, val deviceId: String)
 
 // Never POST to arbitrary client-supplied URLs, including via redirects.
 internal fun supportedEndpoint(value: String): Boolean = runCatching {
@@ -62,46 +43,26 @@ internal fun supportedEndpoint(value: String): Boolean = runCatching {
 @RestController
 @RequestMapping("/browser")
 class BrowserPushController(
-    private val subscriptions: BrowserSubscriptions,
+    private val devices: DeviceRepository,
     private val push: BrowserPush,
 ) {
     @GetMapping("/key")
     fun key() = mapOf("publicKey" to push.enabledKey)
 
-    @PutMapping("/subscription")
-    @Transactional
-    fun register(
-        @RequestAttribute(ClerkAuthFilter.USER_ATTRIBUTE) user: User,
-        @RequestBody request: SubscriptionRequest,
-    ) {
-        if (push.enabledKey.isEmpty()) throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE)
-        val (endpoint, keys) = request
-        if (request.deviceId.isBlank() || !supportedEndpoint(endpoint) || !keys.p256dh.matches(Regex("[A-Za-z0-9_-]{87}")) ||
-            !keys.auth.matches(Regex("[A-Za-z0-9_-]{22}"))) {
-            throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        }
-        val existing = subscriptions.findByEndpoint(endpoint)
-        if (existing != null && existing.owner != user.id) throw ResponseStatusException(HttpStatus.CONFLICT)
-        subscriptions.save(
-            BrowserSubscription(
-                existing?.id ?: UUID.randomUUID(), user.id, request.deviceId,
-                endpoint, keys.p256dh, keys.auth,
-            )
-        )
-    }
-
     @DeleteMapping("/subscription")
     @Transactional
     fun remove(
         @RequestAttribute(ClerkAuthFilter.USER_ATTRIBUTE) user: User,
-        @RequestBody request: SubscriptionRequest,
-    ) = subscriptions.deleteByOwnerAndEndpoint(user.id, request.endpoint)
+        @RequestHeader("X-Browser-Id") browserId: String,
+    ) {
+        devices.findByUserAndDeviceIdAndDeletedAtIsNull(user, browserId)?.clearWebPush()
+    }
 }
 
 @Service
 class BrowserPush(
-    private val sockets: BrowserSockets,
-    private val subscriptions: BrowserSubscriptions,
+    private val mapper: tools.jackson.databind.ObjectMapper,
+    private val devices: DeviceRepository,
     @Value("\${VAPID_PUBLIC_KEY:}") publicKey: String,
     @Value("\${VAPID_PRIVATE_KEY:}") privateKey: String,
     @Value("\${VAPID_SUBJECT:}") subject: String,
@@ -117,23 +78,45 @@ class BrowserPush(
             .setConnectionRequestTimeout(5000).setSocketTimeout(10000).build()).build()
 
     @Async
-    @TransactionalEventListener
-    fun deliver(event: BrowserUpdate) {
+    fun sendAsync(device: Device, messages: List<DeviceMessage>) {
         val service = sender ?: return
-        for (target in subscriptions.activeFor(event.userId)) {
-            if (sockets.isVisible(event.userId, target.deviceId)) continue
+        val endpoint = device.webPushEndpoint ?: return
+        val key = device.webPushP256dh ?: return
+        val auth = device.webPushAuth ?: return
+        for (item in messages) {
             try {
-                val message = Notification(target.endpoint, target.p256dh, target.auth, "sync".toByteArray(), 300)
+                val message = Notification(endpoint, key, auth, pushPayload(mapper, item), 300)
                 val status = http.execute(service.preparePost(message, Encoding.AES128GCM)).use {
                     it.statusLine.statusCode
                 }
                 when (status) {
-                    404, 410 -> subscriptions.deleteById(target.id)
+                    404, 410 -> {
+                        devices.clearExpiredSubscription(device.id, endpoint)
+                        return
+                    }
                     !in 200..299 -> log.warn("Web Push returned HTTP {}", status)
                 }
             } catch (e: Exception) {
                 log.warn("Web Push failed ({})", e.javaClass.simpleName)
             }
         }
+    }
+}
+
+// Leave space for encryption overhead under the 4 KiB provider limit.
+// Measure serialized UTF-8, including JSON escapes, and preserve code point boundaries.
+internal fun pushPayload(mapper: tools.jackson.databind.ObjectMapper, item: DeviceMessage): ByteArray {
+    var title = item.title
+    var body = item.body
+    while (true) {
+        val bytes = mapper.writeValueAsBytes(mapOf(
+            "notificationId" to item.data["notificationId"], "title" to title, "body" to body,
+        ))
+        if (bytes.size <= 3900) return bytes
+        fun shorten(value: String): String {
+            val count = value.codePointCount(0, value.length)
+            return value.substring(0, value.offsetByCodePoints(0, count * 3 / 4)) + "…"
+        }
+        if (body.length >= title.length) body = shorten(body) else title = shorten(title)
     }
 }

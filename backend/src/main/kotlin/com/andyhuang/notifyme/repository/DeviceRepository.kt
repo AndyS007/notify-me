@@ -11,5 +11,14 @@ interface DeviceRepository : JpaRepository<Device, UUID> {
     fun findByUserAndDeviceId(user: User, deviceId: String): Device?
     fun findByUserAndDeviceIdAndDeletedAtIsNull(user: User, deviceId: String): Device?
     fun findByUserAndDeletedAtIsNull(user: User): List<Device>
-    fun findByUserAndDeletedAtIsNullAndExpoPushTokenIsNotNullAndPushEnabledTrue(user: User): List<Device>
+    fun findByUserIdAndDeletedAtIsNullAndPushEnabledTrue(userId: UUID): List<Device>
+    fun findByWebPushEndpoint(endpoint: String): Device?
+
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("""
+        update Device d set d.webPushEndpoint = null, d.webPushP256dh = null, d.webPushAuth = null
+        where d.id = ?1 and d.webPushEndpoint = ?2
+    """)
+    fun clearExpiredSubscription(id: UUID, endpoint: String): Int
 }

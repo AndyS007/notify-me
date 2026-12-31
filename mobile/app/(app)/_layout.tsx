@@ -1,4 +1,4 @@
-import { useBrowserNotifications } from "@services/browser-notifications";
+import { BrowserNotifications } from "@services/browser-notifications";
 import { useAuth } from "@clerk/expo";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
@@ -23,7 +23,6 @@ import { syncAppSettings } from "../../src/services/app-settings-sync-service";
 
 export default function HomeLayout() {
   const { isSignedIn, userId } = useAuth();
-  useBrowserNotifications(userId);
   const { mutate: registerDevice } = useRegisterDevice();
   const registered = useRef(false);
   const { theme } = useUnistyles();
@@ -90,7 +89,7 @@ export default function HomeLayout() {
     return <Redirect href="/(auth)/sign-in" />;
   }
 
-  return (
+  const drawer = (
     <Drawer
       drawerContent={(props) => <DrawerContent {...props} />}
       screenOptions={{
@@ -168,5 +167,12 @@ export default function HomeLayout() {
         }}
       />
     </Drawer>
+  );
+
+  return (
+    <>
+      {drawer}
+      <BrowserNotifications key={userId} />
+    </>
   );
 }

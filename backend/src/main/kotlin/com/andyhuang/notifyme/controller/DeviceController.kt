@@ -1,5 +1,6 @@
 package com.andyhuang.notifyme.controller
 
+import com.andyhuang.notifyme.service.WebPushRegistration
 import com.andyhuang.notifyme.cache.DeviceCache
 import com.andyhuang.notifyme.entity.Device
 import com.andyhuang.notifyme.entity.User
@@ -31,6 +32,7 @@ data class RegisterDeviceRequest(
     val appVersion: String?,
     val expoPushToken: String? = null,
     val platform: String? = null,
+    val webPush: WebPushRegistration? = null,
 )
 
 data class RegisterDeviceResponse(
@@ -82,13 +84,21 @@ class DeviceController(
     }
 
     @PostMapping("/register")
+    @Transactional
     fun registerDevice(
         @RequestBody request: RegisterDeviceRequest,
         httpRequest: HttpServletRequest
     ): ResponseEntity<RegisterDeviceResponse> {
         val user = httpRequest.getAttribute(ClerkAuthFilter.USER_ATTRIBUTE) as User
 
-        val device = deviceRepository.findByUserAndDeviceId(user, request.deviceId)
+        val current = deviceRepository.findByUserAndDeviceId(user, request.deviceId)
+        request.webPush?.let { push ->
+            if (request.platform != "web") return ResponseEntity.badRequest().build()
+            push.validate()
+            val existing = deviceRepository.findByWebPushEndpoint(push.endpoint)
+            if (existing != null && existing.id != current?.id) return ResponseEntity.status(409).build()
+        }
+        val device = current
             ?.also {
                 it.deletedAt = null
                 it.expoPushToken = request.expoPushToken ?: it.expoPushToken
@@ -111,6 +121,11 @@ class DeviceController(
                 )
             )
 
+        request.webPush?.let {
+            device.webPushEndpoint = it.endpoint
+            device.webPushP256dh = it.p256dh
+            device.webPushAuth = it.auth
+        }
         deviceCache.invalidateForDevice(user.id, device.deviceId)
 
         return ResponseEntity.ok(
@@ -141,6 +156,7 @@ class DeviceController(
         device.deletedAt = now
         device.updatedAt = now
         device.expoPushToken = null
+        device.clearWebPush()
         TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
             override fun afterCommit() {
                 deviceCache.invalidateForDevice(user.id, device.deviceId)

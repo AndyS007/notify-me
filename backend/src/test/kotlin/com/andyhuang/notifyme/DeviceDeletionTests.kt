@@ -9,8 +9,7 @@ import com.andyhuang.notifyme.filter.ClerkAuthFilter
 import com.andyhuang.notifyme.repository.DeviceRepository
 import com.andyhuang.notifyme.repository.NotificationRepository
 import com.andyhuang.notifyme.repository.UserRepository
-import com.andyhuang.notifyme.service.ExpoPushService
-import com.andyhuang.notifyme.service.NotificationRevisionService
+import com.andyhuang.notifyme.service.*
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -48,6 +47,51 @@ class DeviceDeletionTests @Autowired constructor(
     )
 
     @Test
+    fun `web registration and delivery share mobile ownership, mute and delete rules`() {
+        val user = users.save(User(clerkUserId = "fanout"))
+        val http = request(user)
+        val phone = register(user)
+        val browserId = UUID.randomUUID().toString()
+        val subscription = WebPushRegistration("https://fcm.googleapis.com/push/example", "A".repeat(87), "B".repeat(22))
+        val web = RegisterDeviceRequest(browserId, "Browser", null, null, null, null, null,
+            platform = "web", webPush = subscription)
+        val id = UUID.fromString(controller.registerDevice(web, http).body!!.id)
+        val other = users.save(User(clerkUserId = "another-owner"))
+        assertEquals(409, controller.registerDevice(web, request(other)).statusCode.value())
+        assertEquals(subscription.endpoint, devices.findById(id).orElseThrow().webPushEndpoint)
+
+        val received = mutableListOf<Delivery>()
+        val collector = object : DeviceDelivery {
+            override fun supports(device: Device) = true
+            override fun deliver(owner: UUID, batch: List<Delivery>) { received.addAll(batch) }
+        }
+        val fanOut = NotificationFanOut(devices, listOf(collector))
+        val row = Notification(
+            id = UUID.randomUUID(), user = user, device = phone, packageName = "pkg",
+            appName = "Mail", title = "Alice", text = "Hello", timestamp = 1,
+        )
+        val message = DeviceMessage.from(row, phone.deviceId)
+        assertEquals("Mail", message.title)
+        assertEquals("Alice — Hello", message.body)
+        val fromBrowser = message.copy(origin = browserId)
+        fanOut.fanOut(NewNotifications(user.id, listOf(message, fromBrowser)))
+        assertEquals(mapOf(browserId to listOf(message), "phone" to listOf(fromBrowser)),
+            received.associate { it.device.deviceId to it.messages })
+
+        received.clear()
+        controller.updateDevice(id, UpdateDeviceRequest(false), http)
+        controller.registerDevice(web, http)
+        fanOut.fanOut(NewNotifications(user.id, listOf(message)))
+        assertTrue(received.isEmpty())
+        controller.updateDevice(id, UpdateDeviceRequest(true), http)
+        fanOut.fanOut(NewNotifications(user.id, listOf(message)))
+        assertEquals(browserId, received.single().device.deviceId)
+        controller.deleteDevice(id, http)
+        assertNull(devices.findById(id).orElseThrow().webPushEndpoint)
+        assertEquals(0, devices.clearExpiredSubscription(id, subscription.endpoint))
+    }
+
+    @Test
     fun `only the owner can delete a registration`() {
         val owner = users.save(User(clerkUserId = "owner"))
         val other = users.save(User(clerkUserId = "other"))
@@ -73,7 +117,7 @@ class DeviceDeletionTests @Autowired constructor(
         assertNull(removed.expoPushToken)
         assertTrue(controller.listDevices(http).body!!.isEmpty())
         assertNull(devices.findByUserAndDeviceIdAndDeletedAtIsNull(owner, device.deviceId))
-        assertTrue(devices.findByUserAndDeletedAtIsNullAndExpoPushTokenIsNotNullAndPushEnabledTrue(owner).isEmpty())
+        assertTrue(devices.findByUserIdAndDeletedAtIsNullAndPushEnabledTrue(owner.id).isEmpty())
         assertEquals(404, controller.updateDevice(device.id, UpdateDeviceRequest(false), http).statusCode.value())
         verify(cache).invalidateForDevice(owner.id, device.deviceId)
         assertEquals(404, controller.deleteDevice(device.id, http).statusCode.value())

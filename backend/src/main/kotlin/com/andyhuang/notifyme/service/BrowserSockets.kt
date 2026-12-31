@@ -6,7 +6,9 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.event.TransactionalEventListener
+import com.andyhuang.notifyme.repository.DeviceRepository
+import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.socket.*
 import org.springframework.web.socket.config.annotation.*
@@ -14,8 +16,6 @@ import org.springframework.web.socket.handler.TextWebSocketHandler
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-
-data class BrowserUpdate(val userId: UUID)
 
 @Configuration
 @EnableScheduling
@@ -29,12 +29,16 @@ class SocketConfig(private val sockets: BrowserSockets) : WebSocketConfigurer {
 }
 
 @RestController
-class TicketController(private val sockets: BrowserSockets) {
+class TicketController(private val sockets: BrowserSockets, private val devices: DeviceRepository) {
     @PostMapping("/browser/ticket")
     fun ticket(
         @RequestAttribute(ClerkAuthFilter.USER_ATTRIBUTE) user: User,
         @RequestHeader("X-Browser-Id") browserId: UUID,
-    ) = mapOf("ticket" to sockets.issue(user.id, browserId))
+    ): Map<String, String> {
+        val device = devices.findByUserAndDeviceIdAndDeletedAtIsNull(user, browserId.toString())
+        if (device?.platform != "web") throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        return mapOf("ticket" to sockets.issue(user.id, browserId))
+    }
 }
 
 // The browser WebSocket API cannot attach a bearer header. Redeem a short-lived
@@ -75,16 +79,15 @@ class BrowserSockets : TextWebSocketHandler() {
         sessions.remove(session)
     }
 
-    fun isVisible(owner: UUID, browser: String) = sessions.keys.any {
-        it.attributes["owner"] == owner && it.attributes["browser"] == browser &&
-            it.attributes["visible"] == true && it.isOpen
-    }
-
-    @TransactionalEventListener
-    fun notifyBrowser(event: BrowserUpdate) {
-        sessions.keys.filter { it.attributes["owner"] == event.userId }.forEach {
-            send(it, TextMessage("sync"))
+    // One banner per browser. Other visible tabs still refresh their local view.
+    fun deliver(owner: UUID, browser: String, payload: String): Boolean {
+        var delivered = false
+        for (session in sessions.keys) {
+            if (session.attributes["owner"] != owner || session.attributes["browser"] != browser ||
+                session.attributes["visible"] != true || !session.isOpen) continue
+            if (send(session, TextMessage(if (delivered) "sync" else payload))) delivered = true
         }
+        return delivered
     }
 
     @Scheduled(fixedDelay = 25000)
@@ -99,11 +102,11 @@ class BrowserSockets : TextWebSocketHandler() {
         }
     }
 
-    private fun send(session: WebSocketSession, message: WebSocketMessage<*>) {
-        runCatching { synchronized(session) { session.sendMessage(message) } }
+    private fun send(session: WebSocketSession, message: WebSocketMessage<*>): Boolean {
+        return runCatching { synchronized(session) { session.sendMessage(message) } }
             .onFailure {
                 sessions.remove(session)
                 runCatching { session.close() }
-            }
+            }.isSuccess
     }
 }

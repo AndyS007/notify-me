@@ -32,7 +32,28 @@ function worker(clients) {
   };
 }
 
-test("push never renders captured content on the lock screen", async () => {
+test("push displays each notification with its own id", async () => {
+  const sw = worker();
+  for (const id of ["one", "two"]) {
+    await sw.fire("push", {
+      data: {
+        json: () => ({
+          notificationId: id,
+          title: "Mail",
+          body: "Alice — Hello",
+        }),
+      },
+    });
+  }
+  assert.deepEqual(
+    sw.notifications.map((n) => n.tag),
+    ["one", "two"],
+  );
+  assert.equal(sw.notifications[0].title, "Mail");
+  assert.equal(sw.notifications[0].body, "Alice — Hello");
+});
+
+test("invalid legacy payload falls back to a generic reminder", async () => {
   const sw = worker();
   await sw.fire("push", { data: "secret SMS" });
   assert.equal(sw.notifications.length, 1);

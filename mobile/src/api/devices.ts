@@ -54,7 +54,7 @@ async function collectDeviceInfo(): Promise<RegisterDeviceRequest> {
   ]);
   return {
     deviceId,
-    deviceName,
+    deviceName: Platform.OS === "web" ? "Web browser" : deviceName,
     brand: DeviceInfo.getBrand(),
     model: DeviceInfo.getModel(),
     osName: DeviceInfo.getSystemName(),
@@ -78,6 +78,23 @@ export async function registerDeviceApi(): Promise<RegisterDeviceResponse> {
     }
   })();
   return registrationPromise;
+}
+
+export function resetDeviceRegistration() {
+  registrationPromise = null;
+  registeredId = null;
+}
+
+export async function registerBrowserPush(sub: PushSubscription) {
+  const { endpoint, keys } = sub.toJSON();
+  if (!endpoint || !keys?.p256dh || !keys.auth)
+    throw new Error("Incomplete push subscription");
+  await registerDeviceApi();
+  await api.registerDevice({
+    deviceId: await getLocalDeviceId(),
+    platform: "web",
+    webPush: { endpoint, p256dh: keys.p256dh, auth: keys.auth },
+  });
 }
 
 export async function syncPushTokenAsync(): Promise<void> {
