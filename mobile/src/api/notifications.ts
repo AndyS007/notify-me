@@ -28,6 +28,10 @@ export async function syncPullApi(params?: {
   return api.syncPull(params);
 }
 
+export async function pullNotificationApi(id: string) {
+  return api.pullNotification(id);
+}
+
 export async function syncPushApi(
   request: SyncPushRequest,
 ): Promise<SyncPushResponse> {

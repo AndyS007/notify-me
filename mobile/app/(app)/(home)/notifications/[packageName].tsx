@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import * as SQLite from "expo-sqlite";
 import React, {
   useCallback,
@@ -29,15 +29,13 @@ import {
 } from "../../../../src/db/app-settings";
 import { useAppIcon } from "../../../../src/hooks/use-app-icon";
 import { useAppList } from "../../../../src/hooks/use-app-list";
+import { useAppNotificationSync } from "../../../../src/hooks/use-app-notification-sync";
 import { useNotificationSelection } from "../../../../src/hooks/use-notification-selection";
 import {
   NotificationRecord,
   useAppNotifications,
 } from "../../../../src/hooks/use-app-notifications";
-import {
-  pullSync,
-  pullSyncOnFocus,
-} from "../../../../src/services/sync-service";
+import { pullSync } from "../../../../src/services/sync-service";
 import { debounce } from "../../../../src/utils/debounce";
 import { reportError } from "../../../../src/utils/error-reporter";
 import {
@@ -58,6 +56,8 @@ export default function AppNotificationsScreen() {
   const params = useLocalSearchParams<{
     packageName: string;
     appName?: string;
+    notificationId?: string;
+    revision?: string;
   }>();
   const router = useRouter();
   const { theme } = useUnistyles();
@@ -69,12 +69,22 @@ export default function AppNotificationsScreen() {
     PAGE_SIZE,
   );
 
+  const syncingTap = useAppNotificationSync(
+    packageName,
+    params.notificationId,
+    params.revision,
+    refresh,
+  );
   const appInfo = appMap.get(packageName);
   const icon = useAppIcon(packageName);
   const displayName =
     packageName === SMS_PACKAGE_NAME
       ? SMS_APP_NAME
-      : appInfo?.appName || params.appName || packageName || "Unknown app";
+      : appInfo?.appName ||
+        params.appName ||
+        items[0]?.appName ||
+        packageName ||
+        "Unknown app";
   const selection = useNotificationSelection(packageName, displayName, refresh);
 
   // Keep the local list fresh when the headless task or sync writes new rows.
@@ -91,16 +101,6 @@ export default function AppNotificationsScreen() {
       sub.remove();
     };
   }, [refresh]);
-
-  useFocusEffect(
-    useCallback(() => {
-      // Pull-sync runs at the global level (chat-list focus + push events),
-      // but kicking it off again on focus here keeps a stale detail view
-      // from lingering if the user navigated straight here.
-      pullSyncOnFocus().catch(reportError);
-      refresh();
-    }, [refresh]),
-  );
 
   const onRefresh = useCallback(async () => {
     try {
@@ -154,14 +154,25 @@ export default function AppNotificationsScreen() {
   }, []);
 
   const scrollToTop = useCallback(() => {
-    listRef.current?.scrollToLocation({
-      sectionIndex: 0,
-      itemIndex: 0,
-      animated: true,
-      viewPosition: 0,
-      viewOffset: 0,
-    });
+    listRef.current?.getScrollResponder()?.scrollTo({ y: 0, animated: true });
   }, []);
+
+  const revealedTap = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = params.notificationId;
+    if (
+      !id ||
+      revealedTap.current === id ||
+      !items.some((item) => item.clientId === id)
+    ) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      scrollToTop();
+      revealedTap.current = id;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [params.notificationId, items, scrollToTop]);
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
@@ -182,9 +193,13 @@ export default function AppNotificationsScreen() {
         onClearAll={selection.clearAll}
       />
 
-      {!loading && items.length === 0 ? (
+      {items.length === 0 ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyText}>No notifications yet</Text>
+          {loading || syncingTap ? (
+            <ActivityIndicator color={theme.colors.accent} />
+          ) : (
+            <Text style={styles.emptyText}>No notifications yet</Text>
+          )}
         </View>
       ) : (
         <View style={styles.listWrap}>

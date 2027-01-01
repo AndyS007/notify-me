@@ -74,6 +74,7 @@ export async function acknowledgeNotificationPush(
 
 type PulledNotification = Pick<
   NotificationRecord,
+  | "clientId"
   | "deviceId"
   | "packageName"
   | "appName"
@@ -85,21 +86,23 @@ type PulledNotification = Pick<
   | "serverRevision"
 >;
 
-/** Enforce LWW at the write itself, in case a local delete races a pull. */
-export async function applyPulledNotificationUpdate(
-  database: Pick<Db, "update">,
-  id: number,
+/**
+ * Both a tapped notification and the revision feed use this atomic upsert.
+ * Concurrent arrivals cannot insert twice or overwrite a newer local edit.
+ */
+export async function upsertPulledNotification(
+  database: Pick<Db, "insert">,
   record: PulledNotification,
 ): Promise<number> {
+  const { clientId, ...fields } = record;
   const rows = await database
-    .update(notifications)
-    .set({ ...record, synced: 1 })
-    .where(
-      and(
-        eq(notifications.id, id),
-        lt(notifications.updatedAt, record.updatedAt),
-      ),
-    )
+    .insert(notifications)
+    .values({ clientId, ...fields, synced: 1 })
+    .onConflictDoUpdate({
+      target: notifications.clientId,
+      set: { ...fields, synced: 1 },
+      setWhere: lt(notifications.updatedAt, record.updatedAt),
+    })
     .returning({ id: notifications.id });
   return rows.length;
 }

@@ -1,18 +1,23 @@
 import { Mutex } from "async-mutex";
 import { createFocusSync } from "@utils/focus-sync";
 import { eq, inArray } from "drizzle-orm";
+import { getClerkInstance } from "@clerk/expo";
 import {
   getLocalDeviceId,
   isDeviceRegistered,
   waitForDeviceRegistration,
 } from "@api/devices";
-import { syncPullApi, syncPushApi } from "@api/notifications";
+import {
+  pullNotificationApi,
+  syncPullApi,
+  syncPushApi,
+} from "@api/notifications";
 import type { SyncRecord } from "@api/backend";
 import { db } from "@db";
 import { notifications } from "@db/schema";
 import {
   acknowledgeNotificationPush,
-  applyPulledNotificationUpdate,
+  upsertPulledNotification,
 } from "@db/notifications";
 import {
   SYNC_KEYS,
@@ -32,6 +37,11 @@ const PULL_MAX_PAGES = 50;
 
 const pushMutex = new Mutex();
 const pullMutex = new Mutex();
+// Targeted requests bypass the feed mutex, but their writes must not race
+// sign-out's local database cleanup.
+const tappedWriteMutex = new Mutex();
+export const withTappedNotificationWriteLock = <T>(work: () => Promise<T>) =>
+  tappedWriteMutex.runExclusive(work);
 
 // Only navigation-triggered syncs have a cooldown. Explicit refresh, push
 // reception and local notification writes still use the normal sync paths.
@@ -241,51 +251,62 @@ async function runIncrementalPull(): Promise<number> {
  */
 async function ingestRecords(records: SyncRecord[]): Promise<number> {
   if (records.length === 0) return 0;
-
-  const ids = records.map((r) => r.id);
   const existing = await db
     .select({
-      id: notifications.id,
       clientId: notifications.clientId,
       updatedAt: notifications.updatedAt,
     })
     .from(notifications)
-    .where(inArray(notifications.clientId, ids));
-  const existingByClientId = new Map(existing.map((r) => [r.clientId, r]));
+    .where(
+      inArray(
+        notifications.clientId,
+        records.map((r) => r.id),
+      ),
+    );
+  const localUpdatedAt = new Map(
+    existing.map((r) => [r.clientId, r.updatedAt]),
+  );
 
   let touched = 0;
   for (const item of records) {
-    const local = existingByClientId.get(item.id);
-    if (local) {
-      // LWW: skip if our copy is newer (or equal — server already saw it).
-      if (item.updatedAt <= local.updatedAt) continue;
-      touched += await applyPulledNotificationUpdate(db, local.id, {
-        deviceId: item.deviceId,
-        packageName: item.packageName,
-        appName: item.appName,
-        title: item.title,
-        text: item.text,
-        timestamp: item.timestamp,
-        updatedAt: item.updatedAt,
-        deletedAt: item.deletedAt ?? null,
-        serverRevision: item.revision,
-      });
-    } else {
-      await db.insert(notifications).values({
-        clientId: item.id,
-        deviceId: item.deviceId,
-        packageName: item.packageName,
-        appName: item.appName,
-        title: item.title,
-        text: item.text,
-        timestamp: item.timestamp,
-        updatedAt: item.updatedAt,
-        deletedAt: item.deletedAt ?? null,
-        serverRevision: item.revision,
-        synced: 1,
-      });
-      touched++;
-    }
+    const updatedAt = localUpdatedAt.get(item.id);
+    // Skip known no-ops before writing. The upsert still checks LWW atomically
+    // in case the same record arrives concurrently via the other pull path.
+    if (updatedAt != null && item.updatedAt <= updatedAt) continue;
+    touched += await upsertPulledNotification(db, {
+      clientId: item.id,
+      deviceId: item.deviceId,
+      packageName: item.packageName,
+      appName: item.appName,
+      title: item.title,
+      text: item.text,
+      timestamp: item.timestamp,
+      updatedAt: item.updatedAt,
+      deletedAt: item.deletedAt ?? null,
+      serverRevision: item.revision,
+    });
   }
   return touched;
+}
+
+/** Prioritize this one record without advancing the revision feed cursor. */
+export async function syncTappedNotification(
+  id: string,
+  revision: number,
+): Promise<void> {
+  const sessionId = getClerkInstance().session?.id;
+  if (!sessionId) return;
+
+  const [local] = await db
+    .select({ serverRevision: notifications.serverRevision })
+    .from(notifications)
+    .where(eq(notifications.clientId, id))
+    .limit(1);
+  if (local?.serverRevision != null && local.serverRevision >= revision) return;
+
+  const record = await pullNotificationApi(id);
+  await withTappedNotificationWriteLock(async () => {
+    if (getClerkInstance().session?.id !== sessionId) return;
+    await ingestRecords([record]);
+  });
 }
