@@ -1,3 +1,6 @@
+import { resetDeviceRegistration } from "@api/devices";
+import { disableBrowserPush } from "@services/browser-notifications";
+import { reportError } from "@utils/error-reporter";
 import { clearWebIcons } from "@api/icon-files";
 import { useAuth } from "@clerk/expo";
 import { Alert } from "@components/Alert";
@@ -26,10 +29,12 @@ export function useSignOutConfirm() {
         text: "Sign out",
         style: "destructive",
         onPress: async () => {
+          await disableBrowserPush().catch(reportError);
           await closeSmsListenerSession();
           await withAppSettingsSyncLock(async () => {
             await cleanDb();
             await signOut();
+            resetDeviceRegistration();
           });
         },
       },

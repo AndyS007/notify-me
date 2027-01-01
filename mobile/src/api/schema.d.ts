@@ -196,6 +196,7 @@ export interface components {
       revision: number;
     };
     RegisterDeviceRequest: {
+      webPush?: { endpoint: string; p256dh: string; auth: string };
       deviceId?: string;
       deviceName?: string;
       brand?: string;
