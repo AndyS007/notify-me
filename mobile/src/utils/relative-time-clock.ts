@@ -7,7 +7,7 @@ type ForegroundState = {
 };
 
 // One low-frequency clock per focused list, not a timer per row or a DB poll.
-const UPDATE_INTERVAL = 30_000;
+const UPDATE_INTERVAL = 60_000;
 
 export function watchRelativeTimeClock(
   appState: ForegroundState,

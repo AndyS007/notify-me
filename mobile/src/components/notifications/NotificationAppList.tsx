@@ -1,6 +1,6 @@
 import { AppSummaryRow } from "@components/AppSummaryRow";
 import { EmptyState } from "@components/EmptyState";
-import { RelativeTimeClock } from "@components/RelativeTime";
+import { useRelativeTime } from "@hooks/use-relative-time";
 import type { AppSummary } from "@hooks/use-app-summaries";
 import type { AppInfo } from "@services/app-list-service";
 import React from "react";
@@ -31,36 +31,37 @@ export function NotificationAppList({
   onDisableApp,
 }: Props) {
   const { theme } = useUnistyles();
+  const now = useRelativeTime();
 
   return (
-    <RelativeTimeClock>
-      <FlatList
-        data={items}
-        keyExtractor={(s) => s.packageName}
-        renderItem={({ item }) => (
-          <AppSummaryRow
-            summary={item}
-            appInfo={appMap.get(item.packageName)}
-            onPress={onPressApp}
-            onDisableApp={onDisableApp}
-          />
-        )}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
-        ListEmptyComponent={!loading ? <EmptyState /> : undefined}
-        contentContainerStyle={
-          items.length === 0 ? styles.emptyContent : undefined
-        }
-        onEndReached={hasMore ? loadMore : undefined}
-        onEndReachedThreshold={0.5}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={theme.colors.refreshIndicator}
-          />
-        }
-      />
-    </RelativeTimeClock>
+    <FlatList
+      data={items}
+      extraData={now}
+      keyExtractor={(s) => s.packageName}
+      renderItem={({ item }) => (
+        <AppSummaryRow
+          summary={item}
+          now={now}
+          appInfo={appMap.get(item.packageName)}
+          onPress={onPressApp}
+          onDisableApp={onDisableApp}
+        />
+      )}
+      ItemSeparatorComponent={() => <View style={styles.separator} />}
+      ListEmptyComponent={!loading ? <EmptyState /> : undefined}
+      contentContainerStyle={
+        items.length === 0 ? styles.emptyContent : undefined
+      }
+      onEndReached={hasMore ? loadMore : undefined}
+      onEndReachedThreshold={0.5}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={theme.colors.refreshIndicator}
+        />
+      }
+    />
   );
 }
 

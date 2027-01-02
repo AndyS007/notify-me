@@ -26,14 +26,16 @@ test("clock advances unchanged labels, pauses when hidden, and catches up on for
   const stop = watchRelativeTimeClock(appState, update);
   assert.deepEqual(labels, ["just now"]);
 
-  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(59_999);
+  assert.deepEqual(labels, ["just now"]);
+  t.mock.timers.tick(1);
   assert.equal(labels.at(-1), "1m ago");
-  assert.equal(labels.length, 3);
+  assert.equal(labels.length, 2);
 
   // The tab can stay mounted while the app is backgrounded for hours.
   onChange!("background");
   t.mock.timers.tick(3 * 60 * 60_000);
-  assert.equal(labels.length, 3);
+  assert.equal(labels.length, 2);
   onChange!("active");
   assert.equal(labels.at(-1), "3h ago");
 
