@@ -79,15 +79,18 @@ class MobileDelivery(private val expo: ExpoPushService) : DeviceDelivery {
 class WebDelivery(
     private val sockets: BrowserSockets,
     private val push: BrowserPush,
-    private val mapper: tools.jackson.databind.ObjectMapper,
 ) : DeviceDelivery {
     override fun supports(device: Device) = device.platform == "web"
 
+    @Async
     override fun deliver(owner: UUID, batch: List<Delivery>) {
+        // A bounded socket acknowledgement wait should not delay mobile delivery.
+        val shownByBrowser = sockets.deliver(owner, batch.associate { it.device.deviceId to it.messages })
         for ((device, messages) in batch) {
-            val payload = mapper.writeValueAsString(mapOf("notifications" to messages))
-            if (!sockets.deliver(owner, device.deviceId, payload) && device.webPushEndpoint != null) {
-                push.sendAsync(device, messages)
+            val shown = shownByBrowser[device.deviceId].orEmpty()
+            val remaining = messages.filterNot { it.data["notificationId"].toString() in shown }
+            if (remaining.isNotEmpty() && device.webPushEndpoint != null) {
+                push.sendAsync(device, remaining)
             }
         }
     }

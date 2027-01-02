@@ -51,6 +51,7 @@ test("push displays each notification with its own id", async () => {
   );
   assert.equal(sw.notifications[0].title, "Mail");
   assert.equal(sw.notifications[0].body, "Alice — Hello");
+  assert.equal(sw.notifications[0].renotify, false);
 });
 
 test("invalid legacy payload falls back to a generic reminder", async () => {

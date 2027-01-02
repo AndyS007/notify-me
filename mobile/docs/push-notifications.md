@@ -11,9 +11,11 @@
 3. After commit, `NotificationFanOut` reads the user's active, push-enabled
    devices once and excludes each message's source. The `DeviceDelivery`
    implementations route the result to Expo or the browser.
-4. Mobile uses Expo's batch API. Web sends message content to a visible
-   tab, or uses encrypted Web Push if no visible tab accepts the message.
-   Other visible tabs receive a refresh signal. The existing `pullSync()`
+4. Mobile uses Expo's batch API. Web sends message content to one visible,
+   notification-capable tab and asks the service worker registration to display
+   an OS-level notification. Only successfully shown messages are acknowledged;
+   unacknowledged messages, including hidden/closed-tab delivery, use encrypted
+   Web Push. Other visible tabs receive a refresh signal. The existing `pullSync()`
    still keeps local history current. Muting a device stops alerts without
    preventing manual sync or catch-up on focus.
 
@@ -56,23 +58,26 @@ No source changes should be needed beyond the entitlement/credential work.
 ## Browser delivery on Render
 
 The signed-in Expo web app requests a single-use ticket with Clerk and
-redeems it in the first WebSocket frame at `/browser/socket`. A visible tab shows the
-three most recent previews for eight seconds, independently of the HTTP
-pull. Reconnect and focus also trigger catch-up from the revision cursor.
+redeems it in the first WebSocket frame at `/browser/socket`. A visible tab
+requests OS/system notifications through the service worker registration,
+independently of the HTTP pull. The socket acknowledges each successful display
+so Web Push can retry only unacknowledged messages after a bounded two-second
+wait shared across browser devices. Both paths use the same notification ID tag
+and disable renotification to reduce duplicate alerts if an acknowledgement
+is lost. Reconnect and focus also trigger catch-up from the revision cursor.
 Tickets and sockets live on one backend instance. Before scaling horizontally,
 move ticket redemption and event fan-out to shared infrastructure.
 
-![Foreground browser preview with sample content](browser-preview.png)
-
-For optional system alerts, generate a stable VAPID pair once with
+For background and closed-tab alerts, generate a stable VAPID pair once with
 `npx web-push generate-vapid-keys`. Set these **backend-only** Render
 environment variables and redeploy:
 
 - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (base64url, no padding)
 - `VAPID_SUBJECT` (a monitored contact such as `mailto:ops@example.com`)
 
-Keep the private key out of Expo and Git. Without all three values the push
-button stays hidden and WebSocket sync still works. Hibernate adds
+Keep the private key out of Expo and Git. Without all three values,
+WebSocket system notifications and sync still work in a visible tab when
+browser permission is granted, but background Web Push is unavailable. Hibernate adds
 `web_push_endpoint` (unique), `web_push_p256dh` and `web_push_auth` to
 `devices` using the project's schema update setting.
 Subscriptions include sensitive capability URLs and should stay out of logs.
@@ -81,16 +86,21 @@ JavaScript. The backend allows localhost and HTTPS Expo Hosting origins.
 Custom domains must be added to both CORS and socket origin settings.
 
 1. Sign in on web and on a second device. On iOS 16.4+ launch from the Home Screen.
-2. Click **Enable browser notifications** and allow alerts. Each browser
-   now has a separate device ID. Older shared "unknown" entries can remain.
-3. Sync a new message from the second device. Verify the open inbox updates.
-   Verify one in-app preview even when two tabs are visible. Hide both tabs
-   and send a new message. The system alert can expose message contents,
+2. On the first trusted click after the signed-in browser notification
+   wrapper is ready, allow the browser's native permission prompt. Browsers
+   require user activation (iOS/iPadOS requires a Home Screen web app);
+   automatic prompts on page load are not guaranteed. Devices offers
+   **Enable browser notifications** or retry if necessary. No Home banner.
+3. Sync a new benign message from the second device. Verify the open inbox
+   updates and one OS notification appears even when two tabs are visible.
+   Switch to another tab and send a new message. Hide both tabs and verify
+   the encrypted Web Push fallback. System alerts can expose message contents,
    including SMS codes, on the lock screen. Very long push previews are shortened.
 4. Close the tab, send another message, then click the alert to reopen the inbox.
 5. Disable push in Devices. Check that both types of alerts stop. Re-enable it
-   and disable only the local browser subscription. Foreground previews should
-   still work. Sign out and verify that push delivery stops. Reconnect after a
+   and disable local browser notifications in Devices. Manual sync should
+   still work, but both socket system alerts and Web Push should stop.
+   Sign out and verify that push delivery stops. Reconnect after a
    network interruption to verify catch-up. Browser permissions, OS settings
    and push-provider reachability affect delivery.
 

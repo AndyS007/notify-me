@@ -169,10 +169,5 @@ export default function HomeLayout() {
     </Drawer>
   );
 
-  return (
-    <>
-      {drawer}
-      <BrowserNotifications key={userId} />
-    </>
-  );
+  return <BrowserNotifications key={userId}>{drawer}</BrowserNotifications>;
 }

@@ -1,4 +1,3 @@
-import { BrowserPushControl } from "@services/browser-notifications";
 import { SafeAreaView } from "@components/Screen";
 import { NotificationAppList } from "@components/notifications/NotificationAppList";
 import { NotificationPermissionBanners } from "@components/notifications/NotificationPermissionBanners";
@@ -18,7 +17,6 @@ export default function NotificationsScreen() {
     <SafeAreaView style={styles.root} edges={["top"]}>
       <NotificationsHeader appCount={list.items.length} {...capture} />
       <NotificationPermissionBanners {...permissions} />
-      <BrowserPushControl />
       <NotificationAppList {...list} />
     </SafeAreaView>
   );
