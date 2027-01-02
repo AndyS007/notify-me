@@ -7,6 +7,10 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
 import {
+  createAppInventory,
+  type AppInfo,
+} from "../src/services/app-inventory";
+import {
   OWN_PACKAGE_NAME,
   queryAppSettings,
   queryIsAppEnabled,
@@ -350,4 +354,149 @@ test("an old upload acknowledgement preserves a toggle made during the request",
   assert.equal(await captures("com.chat"), false);
   await acknowledge(newer);
   assert.deepEqual(await pending(), []);
+});
+
+test("same-process sign-out and re-login rediscover installed apps without syncing untouched defaults", async (t) => {
+  const { sqlite, discover, merge, pending, read } = setup(t);
+  let sessionId = "first-session";
+  const localApps = [
+    { packageName: "com.chat", appName: "Chat", isSystemApp: false },
+    { packageName: "com.local", appName: "Local only", isSystemApp: false },
+    {
+      packageName: SMS_PACKAGE_NAME,
+      appName: SMS_APP_NAME,
+      isSystemApp: false,
+    },
+  ];
+  let scans = 0;
+  const inventory = createAppInventory({
+    getSessionId: () => sessionId,
+    enumerate: async () => {
+      ++scans;
+      return localApps;
+    },
+    writeApps: discover,
+  });
+  await inventory.refresh();
+  assert.equal(inventory.hasSynced(), true);
+  assert.equal(scans, 1);
+
+  await inventory.clear(async () => {
+    sqlite.exec("DELETE FROM app_settings");
+    sessionId = "";
+  });
+  assert.equal(inventory.hasSynced(), false);
+  assert.equal(inventory.installedPackages().size, 0);
+
+  sessionId = "second-session";
+  await merge({
+    packageName: "com.chat",
+    appName: "Chat",
+    enabled: true,
+    isSystemApp: false,
+    updatedAt: 1,
+  });
+  assert.equal((await read()).length, 1);
+  assert.equal(inventory.hasSynced(), false);
+  // Two mounted views can ask for the same scan simultaneously.
+  await Promise.all([inventory.refresh(), inventory.refresh()]);
+  assert.equal(scans, 2);
+  assert.equal(inventory.hasSynced(), true);
+  assert.deepEqual(
+    inventory.installedPackages(),
+    new Set(localApps.map((app) => app.packageName)),
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      (await read()).map((row) => [row.packageName, row.enabled]),
+    ),
+    { "com.chat": true, "com.local": false, [SMS_PACKAGE_NAME]: false },
+  );
+  assert.deepEqual(await pending(), []);
+});
+
+test("a native scan finishing after database clear cannot restore stale app inventory", async (t) => {
+  const { sqlite, discover, read } = setup(t);
+  const oldApp = { packageName: "com.old", appName: "Old", isSystemApp: false };
+  const newApp = { packageName: "com.new", appName: "New", isSystemApp: false };
+  let resolveScan!: (apps: AppInfo[]) => void;
+  const slowScan = new Promise<AppInfo[]>((resolve) => {
+    resolveScan = resolve;
+  });
+  let scans = 0;
+  const inventory = createAppInventory({
+    getSessionId: () => "same-session",
+    enumerate: () => (++scans === 1 ? slowScan : Promise.resolve([newApp])),
+    writeApps: discover,
+  });
+  const stale = inventory.refresh();
+  await inventory.clear(async () => {
+    sqlite.exec("DELETE FROM app_settings");
+  });
+  assert.equal(inventory.hasSynced(), false);
+  assert.equal(inventory.installedPackages().size, 0);
+  await inventory.refresh();
+  resolveScan([oldApp]);
+  assert.deepEqual(await stale, []);
+  assert.deepEqual(
+    (await read()).map((row) => row.packageName),
+    ["com.new"],
+  );
+  assert.deepEqual(inventory.installedPackages(), new Set(["com.new"]));
+  assert.equal(inventory.hasSynced(), true);
+});
+
+test("an unsuccessful app scan does not mark discovery ready and can be retried", async (t) => {
+  const { discover } = setup(t);
+  let sessionId = "first-session";
+  let scans = 0;
+  const inventory = createAppInventory({
+    getSessionId: () => sessionId,
+    enumerate: async () => {
+      if (++scans === 1) throw new Error("native enumeration failed");
+      return [{ packageName: "com.test", appName: "Test", isSystemApp: false }];
+    },
+    writeApps: discover,
+  });
+  await assert.rejects(inventory.refresh(), /native enumeration failed/);
+  assert.equal(inventory.hasSynced(), false);
+  await inventory.refresh();
+  assert.equal(inventory.hasSynced(), true);
+  sessionId = "another-session";
+  assert.equal(inventory.hasSynced(), false);
+  assert.equal(inventory.installedPackages().size, 0);
+});
+
+test("database clear waits for an active discovery write and invalidates its completed cache", async (t) => {
+  const { sqlite, discover, read } = setup(t);
+  const app = { packageName: "com.test", appName: "Test", isSystemApp: false };
+  let beginWrite!: () => void;
+  let finishWrite!: () => void;
+  const writing = new Promise<void>((resolve) => {
+    beginWrite = resolve;
+  });
+  const canFinish = new Promise<void>((resolve) => {
+    finishWrite = resolve;
+  });
+  const inventory = createAppInventory({
+    getSessionId: () => "session",
+    enumerate: async () => [app],
+    writeApps: async (apps) => {
+      beginWrite();
+      await canFinish;
+      await discover(apps);
+    },
+  });
+  const scan = inventory.refresh();
+  await writing;
+  const clear = inventory.clear(async () => {
+    sqlite.exec("DELETE FROM app_settings");
+  });
+  finishWrite();
+  await Promise.all([scan, clear]);
+  assert.deepEqual(await read(), []);
+  assert.equal(inventory.hasSynced(), false);
+  assert.equal(inventory.installedPackages().size, 0);
+  await inventory.refresh();
+  assert.equal((await read())[0].packageName, app.packageName);
 });

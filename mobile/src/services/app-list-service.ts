@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from "expo";
+import { getClerkInstance } from "@clerk/expo";
 import { Platform } from "react-native";
 import { ExpoAndroidAppList } from "expo-android-app-list";
 import { eq } from "drizzle-orm";
@@ -10,38 +11,37 @@ import {
   SMS_PACKAGE_NAME,
   writeDiscoveredApps,
 } from "@db/app-settings";
+import { createAppInventory, type AppInfo } from "./app-inventory";
 
-export type AppInfo = {
-  packageName: string;
-  appName: string;
-  isSystemApp: boolean;
-};
+export type { AppInfo };
 
-let deviceSyncedThisSession = false;
-let installedPackageNames: ReadonlySet<string> = new Set<string>();
+const inventory = createAppInventory({
+  getSessionId: () => getClerkInstance().session?.id,
+  async enumerate() {
+    const sms: AppInfo = {
+      packageName: SMS_PACKAGE_NAME,
+      appName: SMS_APP_NAME,
+      isSystemApp: false,
+    };
+    return [sms, ...(await ExpoAndroidAppList.getAll())];
+  },
+  writeApps: (apps) => writeDiscoveredApps(db, apps),
+});
 
 /**
  * All discovered packages default off. Metadata updates preserve existing
  * explicit choices. SMS is a virtual source so it has its own manual switch.
  */
-export async function syncAppsFromDevice(): Promise<AppInfo[]> {
-  if (Platform.OS !== "android") return [];
-  const sms: AppInfo = {
-    packageName: SMS_PACKAGE_NAME,
-    appName: SMS_APP_NAME,
-    isSystemApp: false,
-  };
-  const devices = await ExpoAndroidAppList.getAll();
-  const apps: AppInfo[] = [sms, ...devices];
-  await writeDiscoveredApps(db, apps);
-  installedPackageNames = new Set(apps.map((app) => app.packageName));
-  deviceSyncedThisSession = true;
-  return apps;
+export function syncAppsFromDevice(): Promise<AppInfo[]> {
+  return Platform.OS === "android" ? inventory.refresh() : Promise.resolve([]);
 }
 
 export function getInstalledPackageNames(): ReadonlySet<string> {
-  return installedPackageNames;
+  return Platform.OS === "android" ? inventory.installedPackages() : new Set();
 }
+
+/** Clear SQLite and invalidate discovery without waiting for a stale scan. */
+export const withDeviceAppInventoryClear = inventory.clear;
 
 /**
  * Read the cached app list from SQLite. Pass `includeSystem=true` to include
@@ -82,11 +82,10 @@ export async function getAppInfo(packageName: string): Promise<AppInfo | null> {
 
 /**
  * Whether we've already synced the installed-app list from the device
- * during this app session. Resets on cold start so we always pick up
- * newly installed / uninstalled apps.
+ * during this authenticated session. Also resets on cold start or DB clear.
  */
 export function hasDeviceSyncedThisSession(): boolean {
-  return deviceSyncedThisSession;
+  return Platform.OS !== "android" || inventory.hasSynced();
 }
 
 const localIcons = requireOptionalNativeModule<{

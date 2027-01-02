@@ -30,6 +30,9 @@ export function useAppSettings() {
     if (!focused.current) return;
     const id = ++requestId.current;
     try {
+      // Do not render a cloud-only snapshot while local discovery is pending.
+      // Concurrent reads (including SQLite change events) join the same scan.
+      if (!hasDeviceSyncedThisSession()) await syncAppsFromDevice();
       const rows = await getAllAppSettings();
       // An earlier async read must never revert a later database snapshot.
       if (id !== requestId.current) return;
@@ -57,11 +60,6 @@ export function useAppSettings() {
       });
 
       void load();
-      if (!hasDeviceSyncedThisSession()) {
-        // App discovery can insert rows after the first read. Read again
-        // even on platforms where SQLite change events are unavailable.
-        void syncAppsFromDevice().catch(reportError).finally(load);
-      }
 
       return () => {
         focused.current = false;

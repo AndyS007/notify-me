@@ -1,20 +1,44 @@
-import { useState, useEffect } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { AppState, Platform } from "react-native";
 import {
-  getPermissionStatus,
+  getNotificationListenerStatus,
   openPermissionSettings,
-} from "@services/notification-service";
+  requestNotificationReconnect,
+  type ListenerStatus,
+} from "@services/notification-listener";
+import { reportError } from "@utils/error-reporter";
+import { watchNotificationPermission } from "@services/notification-permission-monitor";
 
 export function usePermission() {
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<ListenerStatus | null>(null);
 
-  const check = async () => {
-    const status = await getPermissionStatus();
-    setHasPermission(status === "authorized");
-  };
-
-  useEffect(() => {
-    check();
+  const check = useCallback((recover = false) => {
+    try {
+      const current = getNotificationListenerStatus();
+      setStatus(current);
+      if (recover && current === "disconnected") {
+        requestNotificationReconnect();
+      }
+    } catch (error) {
+      reportError(error);
+    }
   }, []);
 
-  return { hasPermission, request: openPermissionSettings, recheck: check };
+  const reconnect = useCallback(() => check(true), [check]);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      check();
+      return;
+    }
+
+    return watchNotificationPermission(AppState, check);
+  }, [check]);
+
+  return {
+    hasPermission: status === null ? null : status !== "denied",
+    isListenerConnected: status === null ? null : status === "connected",
+    request: openPermissionSettings,
+    reconnect,
+  };
 }
