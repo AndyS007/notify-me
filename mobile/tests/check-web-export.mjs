@@ -17,6 +17,8 @@ for (const marker of [
   "notify-sw.js",
   "X-Browser-Id",
   "Enable browser notifications",
+  "showNotification",
+  "visible-system",
   "/socket",
 ]) {
   assert.ok(

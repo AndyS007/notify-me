@@ -9,6 +9,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(message?.title || "Notify Me", {
       body: message?.body || "New notifications are available.",
       tag: message?.notificationId || "notify-me-sync",
+      renotify: false,
     }),
   );
 });

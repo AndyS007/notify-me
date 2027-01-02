@@ -1,6 +1,8 @@
 package com.andyhuang.notifyme
 
 import com.andyhuang.notifyme.service.*
+import com.andyhuang.notifyme.entity.Device
+import com.andyhuang.notifyme.entity.User
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.*
 import org.springframework.web.socket.CloseStatus
@@ -42,7 +44,8 @@ class BrowserTests {
 
     @Test
     fun singleUseTicketAndOwnerScopedUpdates() {
-        val sockets = BrowserSockets()
+        val mapper = JsonMapper.builder().build()
+        val sockets = BrowserSockets(mapper)
         val owner = UUID.randomUUID()
         val browser = UUID.randomUUID()
         val ticket = sockets.issue(owner, browser)
@@ -54,17 +57,88 @@ class BrowserTests {
         verify(session).sendMessage(TextMessage("ready"))
         `when`(session.isOpen).thenReturn(true)
         sockets.handleMessage(session, TextMessage("visible"))
-        val payload = """{"notifications":[{"title":"Mail","body":"Hello"}]}"""
-        assertFalse(sockets.deliver(UUID.randomUUID(), browser.toString(), payload))
-        assertFalse(sockets.deliver(owner, "other", payload))
-        assertTrue(sockets.deliver(owner, browser.toString(), payload))
-        verify(session).sendMessage(TextMessage(payload))
+        val messages = listOf(DeviceMessage("phone", "Mail", "Hello", mapOf("notificationId" to "one")))
+        assertTrue(sockets.deliver(UUID.randomUUID(), mapOf(browser.toString() to messages)).isEmpty())
+        assertTrue(sockets.deliver(owner, mapOf("other" to messages)).isEmpty())
+        // Legacy/permission-denied tabs receive sync but cannot suppress push.
+        assertTrue(sockets.deliver(owner, mapOf(browser.toString() to messages))[browser.toString()].orEmpty().isEmpty())
+        verify(session).sendMessage(TextMessage("sync"))
         sockets.handleMessage(session, TextMessage("hidden"))
-        assertFalse(sockets.deliver(owner, browser.toString(), payload))
+        assertTrue(sockets.deliver(owner, mapOf(browser.toString() to messages))[browser.toString()].orEmpty().isEmpty())
         sockets.afterConnectionEstablished(replay)
         sockets.handleMessage(replay, TextMessage(ticket))
         verify(replay).close(CloseStatus.POLICY_VIOLATION)
         sockets.afterConnectionClosed(session, CloseStatus.NORMAL)
-        assertFalse(sockets.deliver(owner, browser.toString(), payload))
+        assertTrue(sockets.deliver(owner, mapOf(browser.toString() to messages))[browser.toString()].orEmpty().isEmpty())
+    }
+
+    @Test
+    fun socketOnlySuppressesPushForAcknowledgedSystemNotifications() {
+        val mapper = JsonMapper.builder().build()
+        val sockets = BrowserSockets(mapper)
+        val owner = UUID.randomUUID()
+        val browser = UUID.randomUUID()
+        fun tab(): WebSocketSession {
+            val session = mock(WebSocketSession::class.java)
+            `when`(session.attributes).thenReturn(mutableMapOf())
+            `when`(session.isOpen).thenReturn(true)
+            sockets.afterConnectionEstablished(session)
+            sockets.handleMessage(session, TextMessage(sockets.issue(owner, browser)))
+            return session
+        }
+        val target = tab()
+        val secondary = tab()
+        sockets.handleMessage(target, TextMessage("visible-system"))
+        sockets.handleMessage(secondary, TextMessage("visible"))
+        val messages = listOf("one", "two").map {
+            DeviceMessage("phone", "Mail", "Hello", mapOf("notificationId" to it))
+        }
+
+        doAnswer { invocation ->
+            val frame = invocation.getArgument<TextMessage>(0).payload
+            val deliveryId = mapper.readTree(frame).get("deliveryId").asString()
+            // Another tab cannot claim that it displayed a notification.
+            sockets.handleMessage(secondary, TextMessage("shown:$deliveryId:two"))
+            sockets.handleMessage(target, TextMessage("shown:$deliveryId:one"))
+            sockets.handleMessage(target, TextMessage("done:$deliveryId"))
+            null
+        }.`when`(target).sendMessage(any(TextMessage::class.java) ?: TextMessage(""))
+
+        assertEquals(setOf("one"), sockets.deliver(owner, mapOf(browser.toString() to messages))[browser.toString()].orEmpty())
+        verify(secondary).sendMessage(TextMessage("sync"))
+    }
+
+    @Test
+    fun socketTimeoutFallsBackInsteadOfAssumingSendMeansShown() {
+        val sockets = BrowserSockets(JsonMapper.builder().build())
+        val owner = UUID.randomUUID()
+        val browser = UUID.randomUUID()
+        val session = mock(WebSocketSession::class.java)
+        `when`(session.attributes).thenReturn(mutableMapOf())
+        `when`(session.isOpen).thenReturn(true)
+        sockets.afterConnectionEstablished(session)
+        sockets.handleMessage(session, TextMessage(sockets.issue(owner, browser)))
+        sockets.handleMessage(session, TextMessage("visible-system"))
+        val messages = listOf(DeviceMessage("phone", "Mail", "Hello", mapOf("notificationId" to "one")))
+        assertTrue(sockets.deliver(owner, mapOf(browser.toString() to messages))[browser.toString()].orEmpty().isEmpty())
+    }
+
+    @Test
+    fun webPushReceivesOnlyMessagesNotAcknowledgedBySocket() {
+        val sockets = mock(BrowserSockets::class.java)
+        val push = mock(BrowserPush::class.java)
+        val user = User(clerkUserId = "browser-test")
+        val browser = Device(
+            user = user, deviceId = UUID.randomUUID().toString(), deviceName = null,
+            brand = null, model = null, osName = null, osVersion = null, appVersion = null,
+            platform = "web", webPushEndpoint = "https://fcm.googleapis.com/test",
+        )
+        val messages = listOf("one", "two").map {
+            DeviceMessage("phone", "Mail", "Hello", mapOf("notificationId" to it))
+        }
+        `when`(sockets.deliver(user.id, mapOf(browser.deviceId to messages)))
+            .thenReturn(mapOf(browser.deviceId to setOf("one")))
+        WebDelivery(sockets, push).deliver(user.id, listOf(Delivery(browser, messages)))
+        verify(push).sendAsync(browser, listOf(messages[1]))
     }
 }

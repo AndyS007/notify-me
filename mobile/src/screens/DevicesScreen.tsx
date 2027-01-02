@@ -17,6 +17,7 @@ import {
   type DeviceResponse,
 } from "@api/devices";
 import { ScreenHeader } from "@components/ScreenHeader";
+import { BrowserPushControl } from "@services/browser-notifications";
 
 function DeviceCard({ device }: { device: DeviceResponse }) {
   const { theme } = useUnistyles();
@@ -82,7 +83,7 @@ function DeviceCard({ device }: { device: DeviceResponse }) {
           <Text style={styles.pushLabel}>Push notifications</Text>
           <Text style={styles.pushHint}>
             {isWeb
-              ? "Controls in-app alerts and browser notifications. Background alerts also need browser permission."
+              ? "Controls browser system notifications. Alerts also need browser permission."
               : hasToken
                 ? "Receive notifications from other devices on this one"
                 : "No push token — open the app on this device to register"}
@@ -155,6 +156,7 @@ export default function DevicesScreen() {
           data={devices ?? []}
           keyExtractor={(d) => d.id ?? d.deviceId ?? Math.random().toString()}
           renderItem={({ item }) => <DeviceCard device={item} />}
+          ListHeaderComponent={BrowserPushControl}
           ListEmptyComponent={
             <View style={styles.centered}>
               <Text style={styles.emptyText}>No devices registered</Text>
