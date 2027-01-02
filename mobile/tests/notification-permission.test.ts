@@ -78,12 +78,12 @@ test("permission can be revoked while active and read after previous success", (
   stop();
 });
 
-test("Android keeps the granted component identity and only exports the system listener", () => {
+test("Android exports only the system listener and requests recovery on boot and update", () => {
   const base = "modules/notification-listener/android/src/main";
   const manifest = readFileSync(base + "/AndroidManifest.xml", "utf8");
   assert.match(
     manifest,
-    /android:name="com\.lesimoes\.androidnotificationlistener\.RNAndroidNotificationListener"\s+android:exported="true"\s+android:permission="android\.permission\.BIND_NOTIFICATION_LISTENER_SERVICE"/,
+    /android:name="expo\.modules\.notificationlistener\.NotificationListener"\s+android:exported="true"\s+android:permission="android\.permission\.BIND_NOTIFICATION_LISTENER_SERVICE"/,
   );
   assert.match(
     manifest,
@@ -93,8 +93,17 @@ test("Android keeps the granted component identity and only exports the system l
     [...manifest.matchAll(/<uses-permission android:name="([^"]+)"/g)].map(
       (match) => match[1],
     ),
-    ["android.permission.WAKE_LOCK"],
+    ["android.permission.WAKE_LOCK", "android.permission.RECEIVE_BOOT_COMPLETED"],
   );
+  const receiver = manifest.match(/<receiver\b[^>]*>[\s\S]*?<\/receiver>/)?.[0];
+  assert.ok(receiver);
+  assert.match(
+    receiver,
+    /android:name="expo\.modules\.notificationlistener\.BootReceiver"\s+android:exported="false"/,
+  );
+  for (const action of ["BOOT_COMPLETED", "MY_PACKAGE_REPLACED"]) {
+    assert.ok(receiver.includes(`android:name="android.intent.action.${action}"`));
+  }
   const source = readFileSync(
     base +
       "/java/expo/modules/notificationlistener/NotificationHeadlessService.kt",

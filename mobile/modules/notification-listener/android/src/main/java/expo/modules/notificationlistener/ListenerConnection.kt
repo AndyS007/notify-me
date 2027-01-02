@@ -10,7 +10,6 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
-import com.lesimoes.androidnotificationlistener.RNAndroidNotificationListener
 
 /** System permission and a live service connection are separate states. */
 internal object ListenerConnection {
@@ -24,7 +23,7 @@ internal object ListenerConnection {
   private var connected = false
 
   private fun component(context: Context) =
-    ComponentName(context, RNAndroidNotificationListener::class.java)
+    ComponentName(context, NotificationListener::class.java)
 
   fun hasAccess(context: Context): Boolean {
     val listener = component(context)

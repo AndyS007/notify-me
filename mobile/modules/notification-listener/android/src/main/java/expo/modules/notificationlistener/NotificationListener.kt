@@ -1,6 +1,4 @@
-// This package/class name is intentionally retained from the old dependency so
-// installing an upgrade does not change Android's notification access grant.
-package com.lesimoes.androidnotificationlistener
+package expo.modules.notificationlistener
 
 import android.app.Notification
 import android.content.Intent
@@ -9,11 +7,9 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.facebook.react.HeadlessJsTaskService
-import expo.modules.notificationlistener.ListenerConnection
-import expo.modules.notificationlistener.NotificationHeadlessService
 import org.json.JSONObject
 
-class RNAndroidNotificationListener : NotificationListenerService() {
+class NotificationListener : NotificationListenerService() {
   override fun onListenerConnected() {
     super.onListenerConnected()
     ListenerConnection.onConnected()

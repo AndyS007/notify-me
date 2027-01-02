@@ -1,11 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- React Native's HeadlessJsTaskService holds a short-lived wake lock. -->
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <application>
-    <!-- Keep the existing component identity: Android grants access to the
-         specific service component, not just our application package. -->
+    <receiver
+      android:name="expo.modules.notificationlistener.BootReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
     <service
-      android:name="com.lesimoes.androidnotificationlistener.RNAndroidNotificationListener"
+      android:name="expo.modules.notificationlistener.NotificationListener"
       android:exported="true"
       android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
       <intent-filter>
