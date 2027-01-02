@@ -1,5 +1,8 @@
-export function formatRelativeTime(timestamp: number): string {
-  const diff = Date.now() - timestamp;
+export function formatRelativeTime(
+  timestamp: number,
+  now: number = Date.now(),
+): string {
+  const diff = now - timestamp;
   const sec = Math.floor(diff / 1000);
   if (sec < 60) return "just now";
   const min = Math.floor(sec / 60);

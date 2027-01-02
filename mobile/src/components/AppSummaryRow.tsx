@@ -7,7 +7,7 @@ import { ContextMenu, type ContextMenuAction } from "./ContextMenu";
 import { useAppIcon } from "@hooks/use-app-icon";
 import { AppInfo } from "@services/app-list-service";
 import { AppSummary } from "@hooks/use-app-summaries";
-import { formatRelativeTime } from "@utils/format-time";
+import { RelativeTimeText } from "./RelativeTime";
 import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
 
 type Props = {
@@ -77,9 +77,10 @@ export function AppSummaryRow({
               {displayName}
             </Text>
             {isSms && <Text style={styles.smsLabel}>Text messages</Text>}
-            <Text style={styles.time}>
-              {formatRelativeTime(summary.latestTimestamp)}
-            </Text>
+            <RelativeTimeText
+              style={styles.time}
+              timestamp={summary.latestTimestamp}
+            />
           </View>
           <View style={styles.bottomRow}>
             <Text style={styles.preview} numberOfLines={1}>

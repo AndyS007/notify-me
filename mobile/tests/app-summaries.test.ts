@@ -11,6 +11,7 @@ import {
   reuseUnchangedAppSummaries,
 } from "../src/db/app-summaries";
 import type { Db } from "../src/db";
+import { formatRelativeTime } from "../src/utils/format-time";
 
 function setup(t: TestContext) {
   const sqlite = new DatabaseSync(":memory:");
@@ -164,6 +165,30 @@ test("a silent database refresh retains the same list when nothing changes", asy
   const next = await read();
   assert.notEqual(previous, next);
   assert.equal(reuseUnchangedAppSummaries(previous, next), previous);
+});
+
+test("relative time changes independently of unchanged summaries and sync metadata", async (t) => {
+  const { read, insert, sqlite } = setup(t);
+  const timestamp = 1_800_000_000_000;
+  insert("com.chat", timestamp, "message");
+  const previous = await read();
+  assert.equal(
+    formatRelativeTime(previous[0].latestTimestamp, timestamp),
+    "just now",
+  );
+
+  // A sync acknowledgement/update must not make an old message look new.
+  const threeHoursLater = timestamp + 3 * 60 * 60_000;
+  sqlite
+    .prepare("UPDATE notifications SET updated_at = ? WHERE package_name = ?")
+    .run(threeHoursLater, "com.chat");
+  const unchanged = reuseUnchangedAppSummaries(previous, await read());
+  assert.equal(unchanged, previous);
+  assert.equal(unchanged[0].latestTimestamp, timestamp);
+  assert.equal(
+    formatRelativeTime(unchanged[0].latestTimestamp, threeHoursLater),
+    "3h ago",
+  );
 });
 
 test("a silent refresh exposes new notifications and app setting changes", async (t) => {
