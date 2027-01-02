@@ -12,6 +12,7 @@ import { SMS_APP_NAME, SMS_PACKAGE_NAME } from "@db/app-settings";
 
 type Props = {
   summary: AppSummary;
+  now: number;
   appInfo: AppInfo | undefined;
   onPress: (summary: AppSummary) => void;
   onDisableApp?: (packageName: string, appName: string) => void;
@@ -19,6 +20,7 @@ type Props = {
 
 export function AppSummaryRow({
   summary,
+  now,
   appInfo,
   onPress,
   onDisableApp,
@@ -78,7 +80,7 @@ export function AppSummaryRow({
             </Text>
             {isSms && <Text style={styles.smsLabel}>Text messages</Text>}
             <Text style={styles.time}>
-              {formatRelativeTime(summary.latestTimestamp)}
+              {formatRelativeTime(summary.latestTimestamp, now)}
             </Text>
           </View>
           <View style={styles.bottomRow}>

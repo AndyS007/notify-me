@@ -1,5 +1,6 @@
 import { AppSummaryRow } from "@components/AppSummaryRow";
 import { EmptyState } from "@components/EmptyState";
+import { useRelativeTime } from "@hooks/use-relative-time";
 import type { AppSummary } from "@hooks/use-app-summaries";
 import type { AppInfo } from "@services/app-list-service";
 import React from "react";
@@ -30,14 +31,17 @@ export function NotificationAppList({
   onDisableApp,
 }: Props) {
   const { theme } = useUnistyles();
+  const now = useRelativeTime();
 
   return (
     <FlatList
       data={items}
+      extraData={now}
       keyExtractor={(s) => s.packageName}
       renderItem={({ item }) => (
         <AppSummaryRow
           summary={item}
+          now={now}
           appInfo={appMap.get(item.packageName)}
           onPress={onPressApp}
           onDisableApp={onDisableApp}
