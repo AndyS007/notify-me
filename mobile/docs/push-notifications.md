@@ -93,3 +93,24 @@ Custom domains must be added to both CORS and socket origin settings.
    still work. Sign out and verify that push delivery stops. Reconnect after a
    network interruption to verify catch-up. Browser permissions, OS settings
    and push-provider reachability affect delivery.
+
+## Android notification capture
+
+Our local Expo module replaces the third-party system notification listener.
+The manifest keeps the old service component name so the existing Android
+notification-access grant can survive an app upgrade. System permission and
+the live listener connection are separate: the Notifications screen rechecks
+both on returning to the foreground, and a connected listener is confirmed by
+Android's callback. Disconnect triggers a delayed, permission-aware rebind;
+the app also offers a reconnect button. If Android refuses to reconnect,
+try revoking and regranting notification access in system settings.
+
+A fresh Android native build is required (not just an EAS Update). Before
+shipping, test a signed in-place upgrade with notification access already
+granted and send a harmless notification from an enabled app. Check foreground,
+background, cold-start capture, disabling/re-enabling notification access, and
+returning from Settings. Verify that disabling an app or pausing capture still
+prevents SQLite writes, notification logs, and forwarding. Android force-stop
+and OEM background restrictions can still prevent delivery. For diagnostics,
+filter Logcat for `NotifyMeListener` to see connection/rebind/dispatch events
+without notification contents or originating app IDs.

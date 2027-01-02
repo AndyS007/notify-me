@@ -12,6 +12,8 @@ import { ScreenHeader } from "@components/ScreenHeader";
 import { config } from "@/src/config";
 import { db } from "@db";
 import { appSettings, notifications, syncState } from "@db/schema";
+import { withDeviceAppInventoryClear } from "@services/app-list-service";
+import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
 
 type SyncStateRow = { key: string; value: string | null };
 
@@ -56,10 +58,14 @@ export default function DevScreen() {
           text: "Clear",
           style: "destructive",
           onPress: async () => {
-            await Promise.all([
-              db.delete(notifications),
-              db.delete(appSettings),
-            ]);
+            await withAppSettingsSyncLock(async () => {
+              await withDeviceAppInventoryClear(async () => {
+                await Promise.all([
+                  db.delete(notifications),
+                  db.delete(appSettings),
+                ]);
+              });
+            });
             Alert.alert("Done", "Local SQLite database cleared.");
           },
         },

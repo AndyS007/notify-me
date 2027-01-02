@@ -7,6 +7,7 @@ import { Alert } from "@components/Alert";
 import { db } from "@db";
 import { appSettings, notifications, sharedIcons, syncState } from "@db/schema";
 import { useCallback } from "react";
+import { withDeviceAppInventoryClear } from "@services/app-list-service";
 import { withAppSettingsSyncLock } from "@services/app-settings-sync-service";
 import { closeSmsListenerSession } from "@services/sms-listener";
 
@@ -32,9 +33,11 @@ export function useSignOutConfirm() {
           await disableBrowserPush().catch(reportError);
           await closeSmsListenerSession();
           await withAppSettingsSyncLock(async () => {
-            await cleanDb();
-            await signOut();
-            resetDeviceRegistration();
+            await withDeviceAppInventoryClear(async () => {
+              await cleanDb();
+              await signOut();
+              resetDeviceRegistration();
+            });
           });
         },
       },

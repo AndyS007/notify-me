@@ -5,6 +5,8 @@ import { Platform } from "react-native";
 type Props = {
   hasPermission: boolean | null;
   requestPermission: () => void;
+  isListenerConnected: boolean | null;
+  reconnectListener: () => void;
   hasSmsPermission: boolean | null;
   requestSmsPermission: () => void;
 };
@@ -12,6 +14,8 @@ type Props = {
 export function NotificationPermissionBanners({
   hasPermission,
   requestPermission,
+  isListenerConnected,
+  reconnectListener,
   hasSmsPermission,
   requestSmsPermission,
 }: Props) {
@@ -20,6 +24,15 @@ export function NotificationPermissionBanners({
     <>
       {hasPermission === false && (
         <PermissionBanner onPress={requestPermission} />
+      )}
+
+      {hasPermission === true && isListenerConnected === false && (
+        <PermissionBanner
+          onPress={reconnectListener}
+          title="Notification listener disconnected"
+          subtitle="Notification access is granted, but Android is not delivering notifications. Try reconnecting."
+          buttonText="Reconnect"
+        />
       )}
 
       {hasSmsPermission === false && (

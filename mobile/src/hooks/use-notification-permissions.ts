@@ -7,18 +7,13 @@ import { Platform } from "react-native";
 
 /** Manage Android capture permissions and the SMS listener. */
 export function useNotificationPermissions() {
-  const { hasPermission, request, recheck } = usePermission();
+  const { hasPermission, isListenerConnected, request, reconnect } =
+    usePermission();
   const {
     hasPermission: hasSmsPermission,
     request: requestSms,
     recheck: recheckSms,
   } = useSmsPermission();
-
-  useEffect(() => {
-    if (Platform.OS !== "android" || hasPermission) return;
-    const id = setInterval(recheck, 3000);
-    return () => clearInterval(id);
-  }, [hasPermission, recheck]);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -33,6 +28,8 @@ export function useNotificationPermissions() {
   return {
     hasPermission,
     requestPermission: request,
+    isListenerConnected,
+    reconnectListener: reconnect,
     hasSmsPermission,
     requestSmsPermission: requestSms,
   };
